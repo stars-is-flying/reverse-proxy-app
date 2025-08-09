@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>反向代理管理系统 - 登录</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+</head>
+<body class="login-body">
+    <div class="login-container">
+        <div class="login-card">
+            <div class="login-header">
+                <div class="logo">
+                    <i class="fas fa-shield-alt"></i>
+                </div>
+                <h1>**雷池代理**</h1>
+                <p>安全 · 高效 · 智能</p>
+            </div>
+            
+            <form id="loginForm" class="login-form">
+                <div class="form-group">
+                    <div class="input-group">
+                        <i class="fas fa-user"></i>
+                        <input type="text" id="username" name="username" placeholder="用户名" required>
+                    </div>
+                </div>
+                
+                <div class="form-group">
+                    <div class="input-group">
+                        <i class="fas fa-lock"></i>
+                        <input type="password" id="password" name="password" placeholder="密码" required>
+                    </div>
+                </div>
+                
+                <button type="submit" class="login-btn">
+                    <i class="fas fa-sign-in-alt"></i>
+                    登录
+                </button>
+            </form>
+            
+            <div class="login-footer">
+                <p>没有账号？ <a href="#" onclick="showRegister()">立即注册</a></p>
+            </div>
+        </div>
+        
+        <!-- 注册表单 -->
+        <div id="registerCard" class="login-card" style="display: none;">
+            <div class="login-header">
+                <div class="logo">
+                    <i class="fas fa-user-plus"></i>
+                </div>
+                <h1>**创建账号**</h1>
+                <p>加入雷池代理管理平台</p>
+            </div>
+            
+            <form id="registerForm" class="login-form">
+                <div class="form-group">
+                    <div class="input-group">
+                        <i class="fas fa-user"></i>
+                        <input type="text" id="regUsername" name="username" placeholder="用户名" required>
+                    </div>
+                </div>
+                
+                <div class="form-group">
+                    <div class="input-group">
+                        <i class="fas fa-envelope"></i>
+                        <input type="email" id="email" name="email" placeholder="邮箱地址">
+                    </div>
+                </div>
+                
+                <div class="form-group">
+                    <div class="input-group">
+                        <i class="fas fa-lock"></i>
+                        <input type="password" id="regPassword" name="password" placeholder="密码" required>
+                    </div>
+                </div>
+                
+                <button type="submit" class="login-btn">
+                    <i class="fas fa-user-plus"></i>
+                    注册
+                </button>
+            </form>
+            
+            <div class="login-footer">
+                <p>已有账号？ <a href="#" onclick="showLogin()">立即登录</a></p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 显示注册表单
+        function showRegister() {
+            document.querySelector('.login-card:first-of-type').style.display = 'none';
+            document.getElementById('registerCard').style.display = 'block';
+        }
+
+        // 显示登录表单
+        function showLogin() {
+            document.getElementById('registerCard').style.display = 'none';
+            document.querySelector('.login-card:first-of-type').style.display = 'block';
+        }
+
+        // 登录处理
+        document.getElementById('loginForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const username = document.getElementById('username').value;
+            const password = document.getElementById('password').value;
+
+            try {
+                const response = await fetch('/api/login', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ username, password }),
+                });
+
+                const data = await response.json();
+                
+                if (response.ok) {
+                    localStorage.setItem('token', data.token);
+                    localStorage.setItem('username', data.user);
+                    window.location.href = '/static/index.html';
+                } else {
+                    alert(data.error || '登录失败');
+                }
+            } catch (error) {
+                alert('网络错误，请重试');
+            }
+        });
+
+        // 注册处理
+        document.getElementById('registerForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const username = document.getElementById('regUsername').value;
+            const password = document.getElementById('regPassword').value;
+            const email = document.getElementById('email').value;
+
+            try {
+                const response = await fetch('/api/register', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ username, password, email }),
+                });
+
+                const data = await response.json();
+                
+                if (response.ok) {
+                    alert('注册成功！请登录');
+                    showLogin();
+                } else {
+                    alert(data.error || '注册失败');
+                }
+            } catch (error) {
+                alert('网络错误，请重试');
+            }
+        });
+
+        // 检查是否已登录
+        if (localStorage.getItem('token')) {
+            window.location.href = '/static/index.html';
+        }
+    </script>
+</body>
+</html>

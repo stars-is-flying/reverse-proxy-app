@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>雷池反向代理管理系统</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+</head>
+<body>
+    <div class="container">
+        <!-- 侧边栏 -->
+        <aside class="sidebar">
+            <div class="sidebar-header">
+                <div class="logo">
+                    <i class="fas fa-shield-alt"></i>
+                    <span>**雷池代理**</span>
+                </div>
+            </div>
+            
+            <nav class="sidebar-nav">
+                <a href="#dashboard" class="nav-item active">
+                    <i class="fas fa-tachometer-alt"></i>
+                    <span>仪表盘</span>
+                </a>
+                <a href="#sites" class="nav-item">
+                    <i class="fas fa-globe"></i>
+                    <span>站点管理</span>
+                </a>
+                <a href="#cc-stats" class="nav-item">
+                    <i class="fas fa-shield-alt"></i>
+                    <span>CC防护</span>
+                </a>
+                <a href="#stats" class="nav-item">
+                    <i class="fas fa-chart-bar"></i>
+                    <span>**访问统计**</span>
+                </a>
+                <a href="#logs" class="nav-item">
+                    <i class="fas fa-list-alt"></i>
+                    <span>访问日志</span>
+                </a>
+                <a href="#settings" class="nav-item">
+                    <i class="fas fa-cog"></i>
+                    <span>系统设置</span>
+                </a>
+            </nav>
+            
+            <div class="sidebar-footer">
+                <div class="user-info">
+                    <div class="user-avatar">
+                        <i class="fas fa-user"></i>
+                    </div>
+                    <span id="username">用户名</span>
+                </div>
+                <button onclick="logout()" class="logout-btn">
+                    <i class="fas fa-sign-out-alt"></i>
+                </button>
+            </div>
+        </aside>
+
+        <!-- 主内容区 -->
+        <main class="main-content">
+            <header class="top-header">
+                <h1 id="pageTitle">**站点管理**</h1>
+                <div class="header-actions">
+                    <button id="ccStatsBtn" class="header-btn" onclick="showCCStats()" style="display: none;">
+                        <i class="fas fa-chart-bar"></i>
+                        防护统计
+                    </button>
+                    <button id="addSiteBtn" class="add-site-btn" onclick="showAddModal()">
+                        <i class="fas fa-plus"></i>
+                        添加站点
+                    </button>
+                </div>
+            </header>
+
+            <div class="content-area">
+                <!-- 仪表盘视图 -->
+                <div id="dashboardView" class="view active">
+                    <!-- 统计卡片 -->
+                    <div class="stats-grid">
+                        <div class="stat-card">
+                            <div class="stat-icon">
+                                <i class="fas fa-globe"></i>
+                            </div>
+                            <div class="stat-info">
+                                <h3 id="totalSites">0</h3>
+                                <p>总站点数</p>
+                            </div>
+                        </div>
+                        
+                        <div class="stat-card">
+                            <div class="stat-icon active">
+                                <i class="fas fa-check-circle"></i>
+                            </div>
+                            <div class="stat-info">
+                                <h3 id="activeSites">0</h3>
+                                <p>运行中</p>
+                            </div>
+                        </div>
+                        
+                        <div class="stat-card">
+                            <div class="stat-icon warning">
+                                <i class="fas fa-pause-circle"></i>
+                            </div>
+                            <div class="stat-info">
+                                <h3 id="inactiveSites">0</h3>
+                                <p>已暂停</p>
+                            </div>
+                        </div>
+                        
+                        <div class="stat-card">
+                            <div class="stat-icon cc-protected">
+                                <i class="fas fa-shield-alt"></i>
+                            </div>
+                            <div class="stat-info">
+                                <h3 id="ccProtectedSites">0</h3>
+                                <p>CC防护</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 站点列表 -->
+                    <div class="sites-table-container">
+                        <div class="table-header">
+                            <h2>**站点列表**</h2>
+                            <div class="table-controls">
+                                <input type="text" id="searchInput" placeholder="搜索站点..." class="search-input">
+                                <button class="refresh-btn" onclick="loadSites()">
+                                    <i class="fas fa-refresh"></i>
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <div class="table-wrapper">
+                            <table class="sites-table">
+                                <thead>
+                                    <tr>
+                                        <th>站点名称</th>
+                                        <th>域名</th>
+                                        <th>目标地址</th>
+                                        <th>**CC防护**</th>
+                                        <th>状态</th>
+                                        <th>创建时间</th>
+                                        <th>操作</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="sitesTableBody">
+                                    <!-- 动态加载内容 -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- CC防护统计视图 -->
+                <div id="ccStatsView" class="view">
+                    <div class="stats-grid">
+                        <div class="stat-card">
+                            <div class="stat-icon danger">
+                                <i class="fas fa-ban"></i>
+                            </div>
+                            <div class="stat-info">
+                                <h3 id="totalBlocked">0</h3>
+                                <p>总拦截次数</p>
+                            </div>
+                        </div>
+                        
+                        <div class="stat-card">
+                            <div class="stat-icon warning">
+                                <i class="fas fa-exclamation-triangle"></i>
+                            </div>
+                            <div class="stat-info">
+                                <h3 id="activeBlocked">0</h3>
+                                <p>当前封禁</p>
+                            </div>
+                        </div>
+                        
+                        <div class="stat-card">
+                            <div class="stat-icon info">
+                                <i class="fas fa-clock"></i>
+                            </div>
+                            <div class="stat-info">
+                                <h3 id="avgBlockTime">5分钟</h3>
+                                <p>平均封禁时长</p>
+                            </div>
+                        </div>
+                        
+                        <div class="stat-card">
+                            <div class="stat-icon success">
+                                <i class="fas fa-shield-check"></i>
+                            </div>
+                            <div class="stat-info">
+                                <h3>99.8%</h3>
+                                <p>防护成功率</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 最近封禁记录 -->
+                    <div class="cc-records-container">
+                        <div class="table-header">
+                            <h2>**最近封禁记录**</h2>
+                            <div class="table-controls">
+                                <button class="refresh-btn" onclick="loadCCStats()">
+                                    <i class="fas fa-refresh"></i>
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <div class="table-wrapper">
+                            <table class="sites-table">
+                                <thead>
+                                    <tr>
+                                        <th>IP地址</th>
+                                        <th>域名</th>
+                                        <th>封禁时间</th>
+                                        <th>状态</th>
+                                        <th>操作</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="ccRecordsBody">
+                                    <!-- 动态加载内容 -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 访问统计视图 -->
+                <div id="statsView" class="view">
+                    <div class="stats-header">
+                        <div class="stats-controls">
+                            <select id="statsTimeRange" class="form-select">
+                                <option value="1">最近1天</option>
+                                <option value="7" selected>最近7天</option>
+                                <option value="30">最近30天</option>
+                                <option value="90">最近90天</option>
+                            </select>
+                            
+                            <select id="statsSiteFilter" class="form-select">
+                                <option value="">所有站点</option>
+                            </select>
+                            
+                            <button class="btn-primary" onclick="exportLogs()">
+                                <i class="fas fa-download"></i>
+                                导出日志
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 统计概览 -->
+                    <div class="stats-overview">
+                        <div class="stat-card">
+                            <div class="stat-icon requests">
+                                <i class="fas fa-chart-line"></i>
+                            </div>
+                            <div class="stat-info">
+                                <h3 id="totalRequests">0</h3>
+                                <p>总请求数</p>
+                                <small class="stat-change" id="requestsChange">+0%</small>
+                            </div>
+                        </div>
+                        
+                        <div class="stat-card">
+                            <div class="stat-icon visitors">
+                                <i class="fas fa-users"></i>
+                            </div>
+                            <div class="stat-info">
+                                <h3 id="uniqueVisitors">0</h3>
+                                <p>独立访客</p>
+                                <small class="stat-change" id="visitorsChange">+0%</small>
+                            </div>
+                        </div>
+                        
+                        <div class="stat-card">
+                            <div class="stat-icon response">
+                                <i class="fas fa-clock"></i>
+                            </div>
+                            <div class="stat-info">
+                                <h3 id="avgResponseTime">0ms</h3>
+                                <p>平均响应时间</p>
+                                <small class="stat-change" id="responseChange">+0%</small>
+                            </div>
+                        </div>
+                        
+                        <div class="stat-card">
+                            <div class="stat-icon success">
+                                <i class="fas fa-check-circle"></i>
+                            </div>
+                            <div class="stat-info">
+                                <h3 id="successRate">0%</h3>
+                                <p>成功率</p>
+                                <small class="stat-change" id="successChange">+0%</small>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 图表区域 -->
+                    <div class="charts-grid">
+                        <!-- 访问趋势图 -->
+                        <div class="chart-container">
+                            <div class="chart-header">
+                                <h3>**📈 访问趋势**</h3>
+                                <div class="chart-controls">
+                                    <button class="chart-toggle active" data-chart="daily">按天</button>
+                                    <button class="chart-toggle" data-chart="hourly">按小时</button>
+                                </div>
+                            </div>
+                            <div class="chart-content">
+                                <canvas id="trendsChart" width="400" height="200"></canvas>
+                            </div>
+                        </div>
+
+                        <!-- 地区分布 -->
+                        <div class="chart-container">
+                            <div class="chart-header">
+                                <h3>**🌍 地区分布**</h3>
+                            </div>
+                            <div class="chart-content">
+                                <div id="countriesChart" class="countries-list"></div>
+                            </div>
+                        </div>
+
+                        <!-- 状态码分布 -->
+                        <div class="chart-container">
+                            <div class="chart-header">
+                                <h3>**📊 状态码分布**</h3>
+                            </div>
+                            <div class="chart-content">
+                                <canvas id="statusChart" width="400" height="200"></canvas>
+                            </div>
+                        </div>
+
+                        <!-- 热门路径 -->
+                        <div class="chart-container">
+                            <div class="chart-header">
+                                <h3>**🔥 热门路径**</h3>
+                            </div>
+                            <div class="chart-content">
+                                <div id="pathsChart" class="paths-list"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 访问日志表格 -->
+                    <div class="logs-table-container">
+                        <div class="table-header">
+                            <h2>**访问日志**</h2>
+                            <div class="table-controls">
+                                <input type="text" id="logsSearch" placeholder="搜索IP、路径..." class="search-input">
+                                <select id="logsMethodFilter" class="form-select">
+                                    <option value="">所有方法</option>
+                                    <option value="GET">GET</option>
+                                    <option value="POST">POST</option>
+                                    <option value="PUT">PUT</option>
+                                    <option value="DELETE">DELETE</option>
+                                </select>
+                                <select id="logsStatusFilter" class="form-select">
+                                    <option value="">所有状态</option>
+                                    <option value="200">200</option>
+                                    <option value="404">404</option>
+                                    <option value="500">500</option>
+                                </select>
+                                <button class="refresh-btn" onclick="loadAccessLogs()">
+                                    <i class="fas fa-refresh"></i>
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <div class="table-wrapper">
+                            <table class="logs-table">
+                                <thead>
+                                    <tr>
+                                        <th>时间</th>
+                                        <th>站点</th>
+                                        <th>IP地址</th>
+                                        <th>方法</th>
+                                        <th>路径</th>
+                                        <th>状态码</th>
+                                        <th>响应时间</th>
+                                        <th>地区</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="logsTableBody">
+                                    <!-- 动态加载内容 -->
+                                </tbody>
+                            </table>
+                        </div>
+                        
+                        <!-- 分页 -->
+                        <div class="pagination" id="logsPagination">
+                            <!-- 动态生成分页 -->
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- 添加/编辑站点模态框 -->
+    <div id="siteModal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 id="modalTitle">**添加站点**</h2>
+                <span class="close" onclick="closeModal()">&times;</span>
+            </div>
+            
+            <form id="siteForm" class="modal-form">
+                <input type="hidden" id="siteId">
+                
+                <!-- 基本设置 -->
+                <div class="form-section">
+                    <h3>**📋 基本设置**</h3>
+                    
+                    <div class="form-group">
+                        <label for="siteName">站点名称</label>
+                        <input type="text" id="siteName" name="name" placeholder="输入站点名称" required>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="siteDomain">域名</label>
+                        <input type="text" id="siteDomain" name="domain" placeholder="example.com" required>
+                        <small>用户访问的域名地址</small>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="siteTarget">目标地址</label>
+                        <input type="url" id="siteTarget" name="target" placeholder="http://localhost:3000" required>
+                        <small>代理转发的目标服务器地址</small>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="siteStatus" name="status" checked>
+                            <span class="checkmark"></span>
+                            启用站点
+                        </label>
+                    </div>
+                </div>
+
+                <!-- CC防护设置 -->
+                <div class="form-section">
+                    <h3>**🛡️ CC攻击防护设置**</h3>
+                    
+                    <div class="form-group">
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="ccProtection" name="cc_protection">
+                            <span class="checkmark"></span>
+                            启用CC攻击防护
+                        </label>
+                        <small>开启后将自动识别并拦截高频访问的恶意请求</small>
+                    </div>
+                    
+                    <div id="ccSettings" class="cc-settings" style="display: none;">
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label for="ccLimit">访问限制 (次/分钟)</label>
+                                <input type="number" id="ccLimit" name="cc_limit" value="60" min="1" max="1000">
+                                <small>每分钟允许的最大请求数</small>
+                            </div>
+                            
+                            <div class="form-group">
+                                <label for="ccWindow">统计窗口 (秒)</label>
+                                <input type="number" id="ccWindow" name="cc_window_seconds" value="60" min="10" max="300">
+                                <small>统计访问频率的时间窗口</small>
+                            </div>
+                        </div>
+                        
+                        <div class="form-group">
+                            <label for="ccBlockDuration">封禁时长 (秒)</label>
+                            <input type="number" id="ccBlockDuration" name="cc_block_duration" value="300" min="60" max="3600">
+                            <small>触发限制后的封禁时间</small>
+                        </div>
+                        
+                        <div class="cc-preview">
+                            <h4>**防护效果预览：**</h4>
+                            <p id="ccPreview">每60秒内超过60次请求的IP将被封禁300秒</p>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="modal-actions">
+                    <button type="button" class="btn-secondary" onclick="closeModal()">取消</button>
+                    <button type="submit" class="btn-primary">
+                        <i class="fas fa-save"></i>
+                        保存
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- 解封IP模态框 -->
+    <div id="unblockModal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>**解封IP地址**</h2>
+                <span class="close" onclick="closeUnblockModal()">&times;</span>
+            </div>
+            
+            <form id="unblockForm" class="modal-form">
+                <input type="hidden" id="unblockIP">
+                <input type="hidden" id="unblockDomain">
+                
+                <div class="form-group">
+                    <label>IP地址</label>
+                    <input type="text" id="displayIP" readonly>
+                </div>
+                
+                <div class="form-group">
+                    <label>域名</label>
+                    <input type="text" id="displayDomain" readonly>
+                </div>
+                
+                <div class="warning-box">
+                    <i class="fas fa-exclamation-triangle"></i>
+                    <p>确定要解封此IP地址吗？解封后该IP可以立即访问站点。</p>
+                </div>
+                
+                <div class="modal-actions">
+                    <button type="button" class="btn-secondary" onclick="closeUnblockModal()">取消</button>
+                    <button type="submit" class="btn-danger">
+                        <i class="fas fa-unlock"></i>
+                        确认解封
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script src="/static/js/app.js"></script>
+</body>
+</html>

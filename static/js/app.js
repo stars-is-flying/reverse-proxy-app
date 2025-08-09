@@ -1,0 +1,1365 @@
+// 全局变量
+let sites = [];
+let ccStats = {};
+let currentEditId = null;
+let currentView = 'dashboard';
+// 在现有的全局变量中添加
+let accessStats = {};
+let accessLogs = [];
+let currentLogsPage = 1;
+let currentChart = 'daily';
+
+// 页面加载完成后初始化
+document.addEventListener('DOMContentLoaded', function() {
+    checkAuth();
+    loadUserInfo();
+    loadSites();
+    loadCCStats();
+    setupEventListeners();
+    setupNavigation();
+
+    if (window.location.hash === '#stats') {
+        setTimeout(() => {
+            showView('stats');
+        }, 100);
+    }
+});
+
+// 检查用户认证
+function checkAuth() {
+    const token = localStorage.getItem('token');
+    if (!token) {
+        window.location.href = '/login.html';
+        return;
+    }
+}
+
+// 加载用户信息
+function loadUserInfo() {
+    const username = localStorage.getItem('username');
+    if (username) {
+        document.getElementById('username').textContent = username;
+    }
+}
+
+// 设置事件监听器
+function setupEventListeners() {
+    // 搜索功能
+    document.getElementById('searchInput').addEventListener('input', filterSites);
+    
+    // 表单提交
+    document.getElementById('siteForm').addEventListener('submit', handleSiteSubmit);
+    document.getElementById('unblockForm').addEventListener('submit', handleUnblockSubmit);
+    
+    // CC防护设置切换
+    document.getElementById('ccProtection').addEventListener('change', toggleCCSettings);
+    
+    // CC防护参数变化时更新预览
+    ['ccLimit', 'ccWindow', 'ccBlockDuration'].forEach(id => {
+        document.getElementById(id).addEventListener('input', updateCCPreview);
+    });
+    
+    // 模态框关闭
+    window.addEventListener('click', function(event) {
+        const siteModal = document.getElementById('siteModal');
+        const unblockModal = document.getElementById('unblockModal');
+        if (event.target === siteModal) {
+            closeModal();
+        }
+        if (event.target === unblockModal) {
+            closeUnblockModal();
+        }
+    });
+}
+
+function setupNavigation() {
+    document.querySelectorAll('.nav-item').forEach(item => {
+        item.addEventListener('click', function(e) {
+            e.preventDefault();
+            const href = this.getAttribute('href');
+            if (href === '#dashboard') {
+                showView('dashboard');
+            } else if (href === '#sites') {
+                showView('dashboard');
+            } else if (href === '#cc-stats') {
+                showView('cc-stats');
+            } else if (href === '#stats') {
+                showView('stats');
+            } else if (href === '#logs') {
+                showView('logs');
+            } else {
+                showNotification('功能开发中...', 'info');
+            }
+        });
+    });
+}
+
+
+// 显示视图
+// 更新showView函数
+function showView(viewName) {
+    // 隐藏所有视图
+    document.querySelectorAll('.view').forEach(view => {
+        view.classList.remove('active');
+    });
+    
+    // 移除所有导航激活状态
+    document.querySelectorAll('.nav-item').forEach(item => {
+        item.classList.remove('active');
+    });
+    
+    // 显示对应视图
+    if (viewName === 'dashboard') {
+        document.getElementById('dashboardView').classList.add('active');
+        document.querySelector('a[href="#dashboard"]').classList.add('active');
+        document.getElementById('pageTitle').textContent = '站点管理';
+        document.getElementById('addSiteBtn').style.display = 'flex';
+        document.getElementById('ccStatsBtn').style.display = 'none';
+        currentView = 'dashboard';
+    } else if (viewName === 'cc-stats') {
+        document.getElementById('ccStatsView').classList.add('active');
+        document.querySelector('a[href="#cc-stats"]').classList.add('active');
+        document.getElementById('pageTitle').textContent = 'CC防护统计';
+        document.getElementById('addSiteBtn').style.display = 'none';
+        document.getElementById('ccStatsBtn').style.display = 'flex';
+        currentView = 'cc-stats';
+        loadCCStats();
+    } else if (viewName === 'stats') {
+        document.getElementById('statsView').classList.add('active');
+        document.querySelector('a[href="#stats"]').classList.add('active');
+        document.getElementById('pageTitle').textContent = '访问统计';
+        document.getElementById('addSiteBtn').style.display = 'none';
+        document.getElementById('ccStatsBtn').style.display = 'none';
+        currentView = 'stats';
+        loadAccessStats();
+        setupStatsControls();
+    } else if (viewName === 'logs') {
+        showView('stats'); // 日志包含在统计页面中
+        // 滚动到日志区域
+        setTimeout(() => {
+            document.querySelector('.logs-table-container').scrollIntoView({ 
+                behavior: 'smooth' 
+            });
+        }, 100);
+    }
+}
+
+function setupStatsControls() {
+    // 时间范围选择
+    document.getElementById('statsTimeRange').addEventListener('change', loadAccessStats);
+    
+    // 站点过滤
+    document.getElementById('statsSiteFilter').addEventListener('change', loadAccessStats);
+    
+    // 图表切换
+    document.querySelectorAll('.chart-toggle').forEach(btn => {
+        btn.addEventListener('click', function() {
+            document.querySelectorAll('.chart-toggle').forEach(b => b.classList.remove('active'));
+            this.classList.add('active');
+            currentChart = this.dataset.chart;
+            renderTrendsChart();
+        });
+    });
+    
+    // 日志搜索和过滤
+    document.getElementById('logsSearch').addEventListener('input', debounce(loadAccessLogs, 500));
+    document.getElementById('logsMethodFilter').addEventListener('change', loadAccessLogs);
+    document.getElementById('logsStatusFilter').addEventListener('change', loadAccessLogs);
+    
+    // 加载站点列表到过滤器
+    loadSitesForFilter();
+}
+
+
+// 渲染访问统计概览
+function renderAccessStats() {
+    document.getElementById('totalRequests').textContent = formatNumber(accessStats.total_requests || 0);
+    document.getElementById('uniqueVisitors').textContent = formatNumber(accessStats.unique_visitors || 0);
+    document.getElementById('avgResponseTime').textContent = Math.round(accessStats.avg_response_time || 0) + 'ms';
+    document.getElementById('successRate').textContent = (accessStats.success_rate || 0).toFixed(1) + '%';
+    
+    // 今日请求数显示在变化指示中
+    const todayChange = accessStats.today_requests || 0;
+    document.getElementById('requestsChange').textContent = `今日: ${formatNumber(todayChange)}`;
+}
+
+// 渲染图表
+function renderCharts() {
+    renderTrendsChart();
+    renderCountriesChart();
+    renderStatusChart();
+    renderPathsChart();
+}
+
+// 渲染趋势图表
+function renderTrendsChart() {
+    const canvas = document.getElementById('trendsChart');
+    const ctx = canvas.getContext('2d');
+    
+    // 清空画布
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    
+    let data, labels;
+    if (currentChart === 'daily') {
+        data = accessStats.daily_stats || [];
+        labels = data.map(d => formatDateShort(d.date));
+    } else {
+        data = accessStats.hourly_stats || [];
+        labels = data.map(d => d.hour + ':00');
+    }
+    
+    if (data.length === 0) {
+        ctx.fillStyle = '#999';
+        ctx.font = '14px Arial';
+        ctx.textAlign = 'center';
+        ctx.fillText('暂无数据', canvas.width / 2, canvas.height / 2);
+        return;
+    }
+    
+    // 简单的折线图实现
+    const values = data.map(d => d.count);
+    const maxValue = Math.max(...values) || 1;
+    const padding = 40;
+    const chartWidth = canvas.width - padding * 2;
+    const chartHeight = canvas.height - padding * 2;
+    
+    // 绘制网格线
+    ctx.strokeStyle = '#e0e0e0';
+    ctx.lineWidth = 1;
+    for (let i = 0; i <= 5; i++) {
+        const y = padding + (chartHeight / 5) * i;
+        ctx.beginPath();
+        ctx.moveTo(padding, y);
+        ctx.lineTo(canvas.width - padding, y);
+        ctx.stroke();
+    }
+    
+    // 绘制折线
+    if (values.length > 0) {
+        ctx.strokeStyle = '#667eea';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        
+        values.forEach((value, index) => {
+            const x = padding + (chartWidth / (values.length - 1 || 1)) * index;
+            const y = padding + chartHeight - (value / maxValue) * chartHeight;
+            
+            if (index === 0) {
+                ctx.moveTo(x, y);
+            } else {
+                ctx.lineTo(x, y);
+            }
+        });
+        
+        ctx.stroke();
+        
+        // 绘制数据点
+        ctx.fillStyle = '#667eea';
+        values.forEach((value, index) => {
+            const x = padding + (chartWidth / (values.length - 1 || 1)) * index;
+            const y = padding + chartHeight - (value / maxValue) * chartHeight;
+            
+            ctx.beginPath();
+            ctx.arc(x, y, 4, 0, Math.PI * 2);
+            ctx.fill();
+        });
+    }
+    
+    // 绘制Y轴标签
+    ctx.fillStyle = '#666';
+    ctx.font = '12px Arial';
+    ctx.textAlign = 'right';
+    for (let i = 0; i <= 5; i++) {
+        const value = Math.round((maxValue / 5) * (5 - i));
+        const y = padding + (chartHeight / 5) * i + 4;
+        ctx.fillText(formatNumber(value), padding - 10, y);
+    }
+}
+
+// 渲染地区分布
+function renderCountriesChart() {
+    const container = document.getElementById('countriesChart');
+    const countries = accessStats.top_countries || [];
+    
+    if (countries.length === 0) {
+        container.innerHTML = '<div class="no-data">暂无数据</div>';
+        return;
+    }
+    
+    container.innerHTML = countries.map(country => `
+        <div class="country-item">
+            <div class="country-info">
+                <span class="country-name">${country.country}</span>
+                <span class="country-count">${formatNumber(country.count)}</span>
+            </div>
+            <div class="country-bar">
+                <div class="country-progress" style="width: ${country.percent}%"></div>
+            </div>
+            <span class="country-percent">${country.percent.toFixed(1)}%</span>
+        </div>
+    `).join('');
+}
+
+// 渲染状态码分布
+function renderStatusChart() {
+    const canvas = document.getElementById('statusChart');
+    const ctx = canvas.getContext('2d');
+    const statusData = accessStats.status_code_stats || [];
+    
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    
+    if (statusData.length === 0) {
+        ctx.fillStyle = '#999';
+        ctx.font = '14px Arial';
+        ctx.textAlign = 'center';
+        ctx.fillText('暂无数据', canvas.width / 2, canvas.height / 2);
+        return;
+    }
+    
+    // 简单的饼图实现
+    const centerX = canvas.width / 2;
+    const centerY = canvas.height / 2;
+    const radius = Math.min(centerX, centerY) - 20;
+    
+    let currentAngle = 0;
+    const colors = ['#27ae60', '#3498db', '#f39c12', '#e74c3c', '#9b59b6'];
+    
+    statusData.forEach((status, index) => {
+        const sliceAngle = (status.percent / 100) * 2 * Math.PI;
+        
+        // 绘制扇形
+        ctx.fillStyle = colors[index % colors.length];
+        ctx.beginPath();
+        ctx.moveTo(centerX, centerY);
+        ctx.arc(centerX, centerY, radius, currentAngle, currentAngle + sliceAngle);
+        ctx.closePath();
+        ctx.fill();
+        
+        // 绘制标签
+        const labelAngle = currentAngle + sliceAngle / 2;
+        const labelX = centerX + Math.cos(labelAngle) * (radius + 30);
+        const labelY = centerY + Math.sin(labelAngle) * (radius + 30);
+        
+        ctx.fillStyle = '#333';
+        ctx.font = '12px Arial';
+        ctx.textAlign = 'center';
+        ctx.fillText(`${status.status_code} (${status.percent.toFixed(1)}%)`, labelX, labelY);
+        
+        currentAngle += sliceAngle;
+    });
+}
+
+// 渲染热门路径
+function renderPathsChart() {
+    const container = document.getElementById('pathsChart');
+    const paths = accessStats.top_paths || [];
+    
+    if (paths.length === 0) {
+        container.innerHTML = '<div class="no-data">暂无数据</div>';
+        return;
+    }
+    
+    const maxCount = Math.max(...paths.map(p => p.count)) || 1;
+    
+    container.innerHTML = paths.map(path => `
+        <div class="path-item">
+            <div class="path-info">
+                <span class="path-url" title="${path.path}">${truncateText(path.path, 40)}</span>
+                <div class="path-stats">
+                    <span class="path-count">${formatNumber(path.count)} 次</span>
+                    <span class="path-time">${Math.round(path.avg_time)}ms</span>
+                </div>
+            </div>
+            <div class="path-bar">
+                <div class="path-progress" style="width: ${(path.count / maxCount) * 100}%"></div>
+            </div>
+        </div>
+    `).join('');
+}
+
+// 加载访问日志
+async function loadAccessLogs(page = 1) {
+    try {
+        const search = document.getElementById('logsSearch')?.value || '';
+        const method = document.getElementById('logsMethodFilter')?.value || '';
+        const status = document.getElementById('logsStatusFilter')?.value || '';
+        const siteId = document.getElementById('statsSiteFilter')?.value || '';
+        
+        const params = new URLSearchParams({
+            page: page.toString(),
+            limit: '20'
+        });
+        
+        if (search) params.append('ip', search);
+        if (method) params.append('method', method);
+        if (status) params.append('status', status);
+        if (siteId) params.append('site_id', siteId);
+        
+        const response = await fetch(`/api/logs/access?${params}`, {
+            headers: getAuthHeaders()
+        });
+
+        if (response.ok) {
+            const data = await response.json();
+            accessLogs = data.logs || [];
+            currentLogsPage = page;
+            renderAccessLogs();
+            renderLogsPagination(data.pages || 1, page);
+        } else {
+            throw new Error('Failed to load logs');
+        }
+    } catch (error) {
+        console.error('Error loading access logs:', error);
+        showNotification('加载访问日志失败', 'error');
+    }
+}
+
+// 渲染访问日志
+function renderAccessLogs() {
+    const tbody = document.getElementById('logsTableBody');
+    
+    if (!accessLogs || accessLogs.length === 0) {
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="8" class="empty-state">
+                    <div class="empty-content">
+                        <i class="fas fa-file-alt"></i>
+                        <h3>暂无访问日志</h3>
+                        <p>当前条件下没有找到访问记录</p>
+                    </div>
+                </td>
+            </tr>
+        `;
+        return;
+    }
+
+    tbody.innerHTML = accessLogs.map(log => `
+        <tr>
+            <td>
+                <div class="log-time">
+                    ${formatDateTime(log.created_at)}
+                </div>
+            </td>
+            <td>
+                <div class="log-site">
+                    <strong>${log.site_name}</strong>
+                    <small>${log.domain}</small>
+                </div>
+            </td>
+            <td>
+                <div class="log-ip">
+                    <i class="fas fa-user"></i>
+                    ${log.client_ip}
+                </div>
+            </td>
+            <td>
+                <span class="method-badge method-${log.method.toLowerCase()}">
+                    ${log.method}
+                </span>
+            </td>
+            <td>
+                <div class="log-path" title="${log.path}">
+                    ${truncateText(log.path, 30)}
+                </div>
+            </td>
+            <td>
+                <span class="status-badge status-${getStatusClass(log.status_code)}">
+                    ${log.status_code}
+                </span>
+            </td>
+            <td>
+                <div class="response-time ${getResponseTimeClass(log.response_time)}">
+                    ${log.response_time}ms
+                </div>
+            </td>
+            <td>
+                <div class="log-location">
+                    <i class="fas fa-map-marker-alt"></i>
+                    ${log.country}${log.city && log.city !== log.country ? ', ' + log.city : ''}
+                </div>
+            </td>
+        </tr>
+    `).join('');
+}
+
+// 渲染日志分页
+function renderLogsPagination(totalPages, currentPage) {
+    const container = document.getElementById('logsPagination');
+    
+    if (totalPages <= 1) {
+        container.innerHTML = '';
+        return;
+    }
+    
+    let paginationHTML = '';
+    
+    // 上一页
+    if (currentPage > 1) {
+        paginationHTML += `<button class="page-btn" onclick="loadAccessLogs(${currentPage - 1})">上一页</button>`;
+    }
+    
+    // 页码
+    const startPage = Math.max(1, currentPage - 2);
+    const endPage = Math.min(totalPages, currentPage + 2);
+    
+    if (startPage > 1) {
+        paginationHTML += `<button class="page-btn" onclick="loadAccessLogs(1)">1</button>`;
+        if (startPage > 2) {
+            paginationHTML += `<span class="page-dots">...</span>`;
+        }
+    }
+    
+    for (let i = startPage; i <= endPage; i++) {
+        paginationHTML += `<button class="page-btn ${i === currentPage ? 'active' : ''}" onclick="loadAccessLogs(${i})">${i}</button>`;
+    }
+    
+    if (endPage < totalPages) {
+        if (endPage < totalPages - 1) {
+            paginationHTML += `<span class="page-dots">...</span>`;
+        }
+        paginationHTML += `<button class="page-btn" onclick="loadAccessLogs(${totalPages})">${totalPages}</button>`;
+    }
+    
+    // 下一页
+    if (currentPage < totalPages) {
+        paginationHTML += `<button class="page-btn" onclick="loadAccessLogs(${currentPage + 1})">下一页</button>`;
+    }
+    
+    container.innerHTML = paginationHTML;
+}
+
+// 导出访问日志
+async function exportLogs() {
+    try {
+        const timeRange = document.getElementById('statsTimeRange')?.value || '7';
+        const siteId = document.getElementById('statsSiteFilter')?.value || '';
+        
+        const params = new URLSearchParams();
+        
+        if (siteId) params.append('site_id', siteId);
+        
+        // 设置日期范围
+        const endDate = new Date();
+        const startDate = new Date();
+        startDate.setDate(endDate.getDate() - parseInt(timeRange));
+        
+        params.append('start_date', startDate.toISOString().split('T')[0]);
+        params.append('end_date', endDate.toISOString().split('T')[0]);
+        
+        // 创建下载链接
+        const url = `/api/logs/export?${params}`;
+        const link = document.createElement('a');
+        link.href = url;
+        link.style.display = 'none';
+        
+        // 设置认证头
+        const token = localStorage.getItem('token');
+        if (token) {
+            // 由于无法为<a>标签设置自定义头，我们使用fetch下载
+            const response = await fetch(url, {
+                headers: getAuthHeaders()
+            });
+            
+            if (response.ok) {
+                const blob = await response.blob();
+                const downloadUrl = window.URL.createObjectURL(blob);
+                link.href = downloadUrl;
+                link.download = `access_logs_${new Date().toISOString().split('T')[0]}.csv`;
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                window.URL.revokeObjectURL(downloadUrl);
+                
+                showNotification('日志导出成功', 'success');
+            } else {
+                throw new Error('导出失败');
+            }
+        }
+    } catch (error) {
+        console.error('Error exporting logs:', error);
+        showNotification('导出日志失败', 'error');
+    }
+}
+
+// 加载站点列表到过滤器
+function loadSitesForFilter() {
+    const select = document.getElementById('statsSiteFilter');
+    if (!select || !sites) return;
+    
+    // 清空现有选项（保留"所有站点"）
+    select.innerHTML = '<option value="">所有站点</option>';
+    
+    // 添加站点选项
+    sites.forEach(site => {
+        const option = document.createElement('option');
+        option.value = site.id;
+        option.textContent = `${site.name} (${site.domain})`;
+        select.appendChild(option);
+    });
+}
+
+// 工具函数
+function formatNumber(num) {
+    if (num >= 1000000) {
+        return (num / 1000000).toFixed(1) + 'M';
+    } else if (num >= 1000) {
+        return (num / 1000).toFixed(1) + 'K';
+    }
+    return num.toString();
+}
+
+function formatDateShort(dateStr) {
+    const date = new Date(dateStr);
+    return `${date.getMonth() + 1}/${date.getDate()}`;
+}
+
+function formatDateTime(dateStr) {
+    const date = new Date(dateStr);
+    const now = new Date();
+    const diff = now - date;
+    
+    if (diff < 60000) { // 1分钟内
+        return '刚刚';
+    } else if (diff < 3600000) { // 1小时内
+        return Math.floor(diff / 60000) + '分钟前';
+    } else if (diff < 86400000) { // 24小时内
+        return Math.floor(diff / 3600000) + '小时前';
+    } else {
+        return date.toLocaleString('zh-CN', {
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit'
+        });
+    }
+}
+
+function truncateText(text, maxLength) {
+    if (text.length <= maxLength) return text;
+    return text.substring(0, maxLength) + '...';
+}
+
+function getStatusClass(statusCode) {
+    if (statusCode >= 200 && statusCode < 300) return 'success';
+    if (statusCode >= 300 && statusCode < 400) return 'warning';
+    if (statusCode >= 400 && statusCode < 500) return 'error';
+    if (statusCode >= 500) return 'critical';
+    return 'info';
+}
+
+function getResponseTimeClass(responseTime) {
+    if (responseTime < 100) return 'fast';
+    if (responseTime < 500) return 'normal';
+    if (responseTime < 1000) return 'slow';
+    return 'very-slow';
+}
+
+function debounce(func, wait) {
+    let timeout;
+    return function executedFunction(...args) {
+        const later = () => {
+            clearTimeout(timeout);
+            func(...args);
+        };
+        clearTimeout(timeout);
+        timeout = setTimeout(later, wait);
+    };
+}
+
+async function loadAccessStats() {
+    try {
+        showLoading('正在加载统计数据...');
+        
+        const timeRange = document.getElementById('statsTimeRange')?.value || '7';
+        const siteId = document.getElementById('statsSiteFilter')?.value || '';
+        
+        const params = new URLSearchParams({
+            days: timeRange
+        });
+        
+        if (siteId) {
+            params.append('site_id', siteId);
+        }
+        
+        const response = await fetch(`/api/stats/access?${params}`, {
+            headers: getAuthHeaders()
+        });
+
+        if (response.ok) {
+            accessStats = await response.json();
+            renderAccessStats();
+            renderCharts();
+        } else {
+            throw new Error('Failed to load stats');
+        }
+    } catch (error) {
+        console.error('Error loading access stats:', error);
+        showNotification('加载统计数据失败', 'error');
+    } finally {
+        hideLoading();
+    }
+}
+
+// 获取认证头
+function getAuthHeaders() {
+    const token = localStorage.getItem('token');
+    return {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`
+    };
+}
+
+// 加载站点列表
+async function loadSites() {
+    try {
+        showLoading('正在加载站点...');
+        
+        const response = await fetch('/api/sites', {
+            headers: getAuthHeaders()
+        });
+
+        if (response.status === 401) {
+            localStorage.removeItem('token');
+            window.location.href = '/login.html';
+            return;
+        }
+
+        if (response.ok) {
+            sites = await response.json();
+            renderSites(sites);
+            updateStats();
+        } else {
+            throw new Error('Failed to load sites');
+        }
+    } catch (error) {
+        console.error('Error loading sites:', error);
+        showNotification('加载站点失败', 'error');
+    } finally {
+        hideLoading();
+    }
+}
+
+// 加载CC防护统计
+async function loadCCStats() {
+    try {
+        const response = await fetch('/api/cc/stats', {
+            headers: getAuthHeaders()
+        });
+
+        if (response.ok) {
+            ccStats = await response.json();
+            updateCCStats();
+            renderCCRecords();
+        }
+    } catch (error) {
+        console.error('Error loading CC stats:', error);
+    }
+}
+
+// 渲染站点列表
+function renderSites(sitesToRender) {
+    const tbody = document.getElementById('sitesTableBody');
+    
+    if (!sitesToRender || sitesToRender.length === 0) {
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="7" class="empty-state">
+                    <div class="empty-content">
+                        <i class="fas fa-inbox"></i>
+                        <h3>暂无站点数据</h3>
+                        <p>点击右上角"添加站点"按钮创建您的第一个反向代理站点</p>
+                        <button class="btn-primary" onclick="showAddModal()">
+                            <i class="fas fa-plus"></i>
+                            立即添加
+                        </button>
+                    </div>
+                </td>
+            </tr>
+        `;
+        return;
+    }
+
+    tbody.innerHTML = sitesToRender.map(site => `
+        <tr>
+            <td>
+                <div class="site-name">
+                    <strong>${site.name}</strong>
+                </div>
+            </td>
+            <td>
+                <div class="domain-display">
+                    <i class="fas fa-globe"></i>
+                    ${site.domain}
+                </div>
+            </td>
+            <td>
+                <div class="target-display">
+                    <i class="fas fa-external-link-alt"></i>
+                    ${site.target}
+                </div>
+            </td>
+            <td>
+                <div class="cc-protection-status">
+                    <span class="cc-badge ${site.cc_protection ? 'enabled' : 'disabled'}">
+                        <i class="fas ${site.cc_protection ? 'fa-shield-alt' : 'fa-shield'}"></i>
+                        ${site.cc_protection ? '已启用' : '未启用'}
+                    </span>
+                    ${site.cc_protection ? `
+                        <div class="cc-details">
+                            <small>${site.cc_limit}次/${site.cc_window_seconds}秒</small>
+                            <small>封禁${Math.round(site.cc_block_duration/60)}分钟</small>
+                        </div>
+                    ` : ''}
+                </div>
+            </td>
+            <td>
+                <span class="status-badge ${site.status ? 'active' : 'inactive'}">
+                    <i class="fas ${site.status ? 'fa-check-circle' : 'fa-pause-circle'}"></i>
+                    ${site.status ? '运行中' : '已暂停'}
+                </span>
+            </td>
+            <td>
+                <div class="date-display">
+                    ${formatDate(site.created_at)}
+                </div>
+            </td>
+            <td>
+                <div class="action-buttons">
+                    <button class="action-btn edit" onclick="editSite(${site.id})" title="编辑">
+                        <i class="fas fa-edit"></i>
+                    </button>
+                    <button class="action-btn toggle ${site.status ? 'pause' : 'play'}" onclick="toggleSite(${site.id})" title="${site.status ? '暂停' : '启用'}">
+                        <i class="fas ${site.status ? 'fa-pause' : 'fa-play'}"></i>
+                    </button>
+                    <button class="action-btn delete" onclick="deleteSite(${site.id})" title="删除">
+                        <i class="fas fa-trash"></i>
+                    </button>
+                </div>
+            </td>
+        </tr>
+    `).join('');
+}
+
+// 渲染CC防护记录
+function renderCCRecords() {
+    const tbody = document.getElementById('ccRecordsBody');
+    
+    if (!ccStats.recent_blocked || ccStats.recent_blocked.length === 0) {
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="5" class="empty-state">
+                    <div class="empty-content">
+                        <i class="fas fa-shield-check"></i>
+                        <h3>暂无封禁记录</h3>
+                        <p>当前没有被CC防护拦截的IP地址</p>
+                    </div>
+                </td>
+            </tr>
+        `;
+        return;
+    }
+
+    tbody.innerHTML = ccStats.recent_blocked.map(record => `
+        <tr>
+            <td>
+                <div class="ip-display">
+                    <i class="fas fa-user"></i>
+                    <span class="ip-address">${record.ip}</span>
+                </div>
+            </td>
+            <td>
+                <div class="domain-display">
+                    <i class="fas fa-globe"></i>
+                    ${record.domain}
+                </div>
+            </td>
+            <td>
+                <div class="date-display">
+                    ${formatDate(record.blocked_at)}
+                </div>
+            </td>
+            <td>
+                <span class="status-badge blocked">
+                    <i class="fas fa-ban"></i>
+                    已封禁
+                </span>
+            </td>
+            <td>
+                <div class="action-buttons">
+                    <button class="action-btn unblock" onclick="showUnblockModal('${record.ip}', '${record.domain}')" title="解封">
+                        <i class="fas fa-unlock"></i>
+                    </button>
+                </div>
+            </td>
+        </tr>
+    `).join('');
+}
+
+// 更新统计信息
+function updateStats() {
+    const totalSites = sites.length;
+    const activeSites = sites.filter(site => site.status).length;
+    const inactiveSites = totalSites - activeSites;
+    const ccProtectedSites = sites.filter(site => site.cc_protection).length;
+
+    document.getElementById('totalSites').textContent = totalSites;
+    document.getElementById('activeSites').textContent = activeSites;
+    document.getElementById('inactiveSites').textContent = inactiveSites;
+    document.getElementById('ccProtectedSites').textContent = ccProtectedSites;
+}
+
+// 更新CC统计信息
+function updateCCStats() {
+    document.getElementById('totalBlocked').textContent = ccStats.total_blocked || 0;
+    document.getElementById('activeBlocked').textContent = ccStats.active_blocked || 0;
+}
+
+// 过滤站点
+function filterSites() {
+    const searchTerm = document.getElementById('searchInput').value.toLowerCase();
+    const filteredSites = sites.filter(site => 
+        site.name.toLowerCase().includes(searchTerm) ||
+        site.domain.toLowerCase().includes(searchTerm) ||
+        site.target.toLowerCase().includes(searchTerm)
+    );
+    renderSites(filteredSites);
+}
+
+// 显示添加站点模态框
+function showAddModal() {
+    currentEditId = null;
+    document.getElementById('modalTitle').textContent = '添加站点';
+    document.getElementById('siteForm').reset();
+    document.getElementById('siteStatus').checked = true;
+    document.getElementById('ccProtection').checked = false;
+    document.getElementById('ccLimit').value = 60;
+    document.getElementById('ccWindow').value = 60;
+    document.getElementById('ccBlockDuration').value = 300;
+    toggleCCSettings();
+    document.getElementById('siteModal').style.display = 'block';
+    document.body.style.overflow = 'hidden';
+}
+
+// 编辑站点
+function editSite(id) {
+    const site = sites.find(s => s.id === id);
+    if (!site) return;
+
+    currentEditId = id;
+    document.getElementById('modalTitle').textContent = '编辑站点';
+    document.getElementById('siteId').value = site.id;
+    document.getElementById('siteName').value = site.name;
+    document.getElementById('siteDomain').value = site.domain;
+    document.getElementById('siteTarget').value = site.target;
+    document.getElementById('siteStatus').checked = site.status;
+    
+    // CC防护设置
+    document.getElementById('ccProtection').checked = site.cc_protection || false;
+    document.getElementById('ccLimit').value = site.cc_limit || 60;
+    document.getElementById('ccWindow').value = site.cc_window_seconds || 60;
+    document.getElementById('ccBlockDuration').value = site.cc_block_duration || 300;
+    
+    toggleCCSettings();
+    document.getElementById('siteModal').style.display = 'block';
+    document.body.style.overflow = 'hidden';
+}
+
+// 切换CC防护设置显示
+function toggleCCSettings() {
+    const enabled = document.getElementById('ccProtection').checked;
+    const settings = document.getElementById('ccSettings');
+    settings.style.display = enabled ? 'block' : 'none';
+    updateCCPreview();
+}
+
+// 更新CC防护预览
+function updateCCPreview() {
+    const enabled = document.getElementById('ccProtection').checked;
+    const limit = document.getElementById('ccLimit').value;
+    const window = document.getElementById('ccWindow').value;
+    const blockDuration = document.getElementById('ccBlockDuration').value;
+    
+    const preview = document.getElementById('ccPreview');
+    if (enabled) {
+        const blockMinutes = Math.round(blockDuration / 60);
+        preview.innerHTML = `每<strong>${window}</strong>秒内超过<strong>${limit}</strong>次请求的IP将被封禁<strong>${blockMinutes}分钟</strong>`;
+        preview.className = 'cc-preview-enabled';
+    } else {
+        preview.innerHTML = 'CC防护已禁用，站点不会进行访问频率限制';
+        preview.className = 'cc-preview-disabled';
+    }
+}
+
+// 处理站点表单提交
+async function handleSiteSubmit(e) {
+    e.preventDefault();
+
+    const submitBtn = e.target.querySelector('button[type="submit"]');
+    const originalText = submitBtn.innerHTML;
+    
+    try {
+        submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 保存中...';
+        submitBtn.disabled = true;
+
+        const formData = {
+            name: document.getElementById('siteName').value.trim(),
+            domain: document.getElementById('siteDomain').value.trim(),
+            target: document.getElementById('siteTarget').value.trim(),
+            status: document.getElementById('siteStatus').checked,
+            cc_protection: document.getElementById('ccProtection').checked,
+            cc_limit: parseInt(document.getElementById('ccLimit').value) || 60,
+            cc_window_seconds: parseInt(document.getElementById('ccWindow').value) || 60,
+            cc_block_duration: parseInt(document.getElementById('ccBlockDuration').value) || 300
+        };
+
+        // 验证输入
+        if (!formData.name || !formData.domain || !formData.target) {
+            throw new Error('请填写所有必填字段');
+        }
+
+        let response;
+        if (currentEditId) {
+            // 更新站点
+            response = await fetch(`/api/sites/${currentEditId}`, {
+                method: 'PUT',
+                headers: getAuthHeaders(),
+                body: JSON.stringify(formData)
+            });
+        } else {
+            // 创建站点
+            response = await fetch('/api/sites', {
+                method: 'POST',
+                headers: getAuthHeaders(),
+                body: JSON.stringify(formData)
+            });
+        }
+
+        if (response.ok) {
+            closeModal();
+            loadSites();
+            showNotification(
+                currentEditId ? '站点更新成功！' : '站点创建成功！', 
+                'success'
+            );
+        } else {
+            const error = await response.json();
+            throw new Error(error.error || 'Failed to save site');
+        }
+    } catch (error) {
+        console.error('Error saving site:', error);
+        showNotification(error.message || '保存站点失败', 'error');
+    } finally {
+        submitBtn.innerHTML = originalText;
+        submitBtn.disabled = false;
+    }
+}
+
+// 切换站点状态
+async function toggleSite(id) {
+    const site = sites.find(s => s.id === id);
+    if (!site) return;
+
+    try {
+        const response = await fetch(`/api/sites/${id}/toggle`, {
+            method: 'POST',
+            headers: getAuthHeaders()
+        });
+
+        if (response.ok) {
+            loadSites();
+            showNotification(
+                `站点${site.status ? '已暂停' : '已启用'}`, 
+                'success'
+            );
+        } else {
+            throw new Error('Failed to toggle site status');
+        }
+    } catch (error) {
+        console.error('Error toggling site:', error);
+        showNotification('切换站点状态失败', 'error');
+    }
+}
+
+// 删除站点
+async function deleteSite(id) {
+    const site = sites.find(s => s.id === id);
+    if (!site) return;
+
+    if (!confirm(`确定要删除站点"${site.name}"吗？\n\n此操作不可恢复，删除后该域名的代理功能将立即停止。`)) {
+        return;
+    }
+
+    try {
+        const response = await fetch(`/api/sites/${id}`, {
+            method: 'DELETE',
+            headers: getAuthHeaders()
+        });
+
+        if (response.ok) {
+            loadSites();
+            showNotification('站点删除成功', 'success');
+        } else {
+            throw new Error('Failed to delete site');
+        }
+    } catch (error) {
+        console.error('Error deleting site:', error);
+        showNotification('删除站点失败', 'error');
+    }
+}
+
+// 显示解封模态框
+function showUnblockModal(ip, domain) {
+    document.getElementById('unblockIP').value = ip;
+    document.getElementById('unblockDomain').value = domain;
+    document.getElementById('displayIP').value = ip;
+    document.getElementById('displayDomain').value = domain;
+    document.getElementById('unblockModal').style.display = 'block';
+    document.body.style.overflow = 'hidden';
+}
+
+// 处理解封提交
+async function handleUnblockSubmit(e) {
+    e.preventDefault();
+
+    const ip = document.getElementById('unblockIP').value;
+    const domain = document.getElementById('unblockDomain').value;
+    const submitBtn = e.target.querySelector('button[type="submit"]');
+    const originalText = submitBtn.innerHTML;
+
+    try {
+        submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 解封中...';
+        submitBtn.disabled = true;
+
+        const response = await fetch('/api/cc/unblock', {
+            method: 'POST',
+            headers: getAuthHeaders(),
+            body: JSON.stringify({ ip, domain })
+        });
+
+        if (response.ok) {
+            closeUnblockModal();
+            loadCCStats();
+            showNotification('IP解封成功', 'success');
+        } else {
+            const error = await response.json();
+            throw new Error(error.error || 'Failed to unblock IP');
+        }
+    } catch (error) {
+        console.error('Error unblocking IP:', error);
+        showNotification(error.message || '解封IP失败', 'error');
+    } finally {
+        submitBtn.innerHTML = originalText;
+        submitBtn.disabled = false;
+    }
+}
+
+// 关闭模态框
+function closeModal() {
+    document.getElementById('siteModal').style.display = 'none';
+    document.body.style.overflow = 'auto';
+    currentEditId = null;
+}
+
+// 关闭解封模态框
+function closeUnblockModal() {
+    document.getElementById('unblockModal').style.display = 'none';
+    document.body.style.overflow = 'auto';
+}
+
+// 显示CC统计
+function showCCStats() {
+    showView('cc-stats');
+}
+
+// 退出登录
+function logout() {
+    if (confirm('确定要退出登录吗？')) {
+        localStorage.removeItem('token');
+        localStorage.removeItem('username');
+        window.location.href = '/login.html';
+    }
+}
+
+// 格式化日期
+function formatDate(dateString) {
+    const date = new Date(dateString);
+    const now = new Date();
+    const diff = now - date;
+    
+    // 如果是今天
+    if (diff < 24 * 60 * 60 * 1000 && date.getDate() === now.getDate()) {
+        return date.toLocaleTimeString('zh-CN', {
+            hour: '2-digit',
+            minute: '2-digit'
+        });
+    }
+    
+    // 如果是昨天
+    const yesterday = new Date(now);
+    yesterday.setDate(now.getDate() - 1);
+    if (date.getDate() === yesterday.getDate()) {
+        return '昨天 ' + date.toLocaleTimeString('zh-CN', {
+            hour: '2-digit',
+            minute: '2-digit'
+        });
+    }
+    
+    // 其他日期
+    return date.toLocaleString('zh-CN', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit'
+    });
+}
+
+// 显示加载状态
+function showLoading(message = '加载中...') {
+    // 可以在这里添加全局加载指示器
+    console.log(message);
+}
+
+// 隐藏加载状态
+function hideLoading() {
+    // 隐藏加载指示器
+}
+
+// 显示通知
+function showNotification(message, type = 'info', duration = 3000) {
+    // 移除现有通知
+    const existingNotifications = document.querySelectorAll('.notification');
+    existingNotifications.forEach(n => n.remove());
+
+    // 创建通知元素
+    const notification = document.createElement('div');
+    notification.className = `notification notification-${type}`;
+    
+    // 设置图标
+    let icon = 'fa-info-circle';
+    switch (type) {
+        case 'success':
+            icon = 'fa-check-circle';
+            break;
+        case 'error':
+            icon = 'fa-exclamation-circle';
+            break;
+        case 'warning':
+            icon = 'fa-exclamation-triangle';
+            break;
+    }
+    
+    notification.innerHTML = `
+        <div class="notification-content">
+            <i class="fas ${icon}"></i>
+            <span>${message}</span>
+        </div>
+        <button class="notification-close" onclick="this.parentElement.remove()">
+            <i class="fas fa-times"></i>
+        </button>
+    `;
+
+    // 添加到页面
+    document.body.appendChild(notification);
+
+    // 自动移除
+    setTimeout(() => {
+        if (notification.parentNode) {
+            notification.classList.add('notification-fade-out');
+            setTimeout(() => {
+                notification.remove();
+            }, 300);
+        }
+    }, duration);
+}
+
+// 添加CSS样式到页面
+const notificationStyles = document.createElement('style');
+notificationStyles.textContent = `
+    .notification {
+        position: fixed;
+        top: 20px;
+        right: 20px;
+        min-width: 300px;
+        max-width: 500px;
+        padding: 16px 20px;
+        border-radius: 8px;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+        z-index: 10000;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        animation: slideInRight 0.3s ease;
+        font-weight: 500;
+    }
+    
+    .notification-success {
+        background: linear-gradient(135deg, #27ae60, #2ecc71);
+        color: white;
+    }
+    
+    .notification-error {
+        background: linear-gradient(135deg, #e74c3c, #c0392b);
+        color: white;
+    }
+    
+    .notification-warning {
+        background: linear-gradient(135deg, #f39c12, #e67e22);
+        color: white;
+    }
+    
+    .notification-info {
+        background: linear-gradient(135deg, #3498db, #2980b9);
+        color: white;
+    }
+    
+    .notification-content {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex: 1;
+    }
+    
+    .notification-close {
+        background: none;
+        border: none;
+        color: inherit;
+        cursor: pointer;
+        padding: 4px;
+        border-radius: 4px;
+        opacity: 0.8;
+        transition: opacity 0.2s;
+    }
+    
+    .notification-close:hover {
+        opacity: 1;
+        background: rgba(255, 255, 255, 0.1);
+    }
+    
+    .notification-fade-out {
+        animation: slideOutRight 0.3s ease;
+    }
+    
+    @keyframes slideInRight {
+        from {
+            transform: translateX(100%);
+            opacity: 0;
+        }
+        to {
+            transform: translateX(0);
+            opacity: 1;
+        }
+    }
+    
+    @keyframes slideOutRight {
+        from {
+            transform: translateX(0);
+            opacity: 1;
+        }
+        to {
+            transform: translateX(100%);
+            opacity: 0;
+        }
+    }
+`;
+document.head.appendChild(notificationStyles);
