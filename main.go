@@ -186,6 +186,10 @@ func setupAdminServer(h *handlers.Handler) *gin.Engine {
 			auth.GET("/cc/stats", h.GetCCStats)
 			auth.POST("/cc/unblock", h.UnblockIP)
 			
+			// CVE防护相关API
+			auth.GET("/cve/stats", h.GetCVEStats)
+			auth.GET("/cve/logs", h.GetCVELogs)
+			
 			// 访问统计相关API
 			auth.GET("/stats/access", h.GetAccessStats)
 			auth.GET("/logs/access", h.GetAccessLogs)
@@ -216,6 +220,9 @@ func setupProxyServer(h *handlers.Handler) *gin.Engine {
 	// 创建CC防护中间件
 	ccProtection := middleware.NewCCProtection(h.DB())
 	
+	// 创建CVE防护中间件
+	cveProtection := middleware.NewCVEProtection(h.DB())
+	
 	// 启动定期任务
 	go func() {
 		// 每小时汇总统计数据
@@ -229,11 +236,13 @@ func setupProxyServer(h *handlers.Handler) *gin.Engine {
 		for range ticker.C {
 			accessLogger.CleanupOldLogs()
 			ccProtection.CleanupExpiredRecords()
+			cveProtection.CleanupExpiredRecords()
 		}
 	}()
 
-	// 应用中间件（注意顺序：先记录访问，再进行CC防护）
+	// 应用中间件（注意顺序：先记录访问，再进行安全防护）
 	r.Use(accessLogger.AccessLogMiddleware())
+	r.Use(cveProtection.CVEProtectionMiddleware())
 	r.Use(ccProtection.CCProtectionMiddleware())
 
 	// 代理状态检查（不需要记录日志和CC防护）

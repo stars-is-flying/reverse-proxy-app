@@ -25,6 +25,8 @@ type Site struct {
 	CCLimit          int   `json:"cc_limit"`           // 每分钟允许请求数
 	CCWindowSeconds  int   `json:"cc_window_seconds"`  // 统计窗口时间(秒)
 	CCBlockDuration  int   `json:"cc_block_duration"`  // 封禁时长(秒)
+	// CVE防护配置
+	CVEProtection    bool  `json:"cve_protection"`     // 是否启用CVE防护
 	CreatedAt        time.Time `json:"created_at"`
 	UpdatedAt        time.Time `json:"updated_at"` 
 }
@@ -100,6 +102,42 @@ type StatusStats struct {
 	Percent    float64 `json:"percent"`
 }
 
+// CVE攻击记录
+type CVEAttack struct {
+	ID            int       `json:"id"`
+	IP            string    `json:"ip"`
+	Domain        string    `json:"domain"`
+	CVEName       string    `json:"cve_name"`
+	CVEType       string    `json:"cve_type"`
+	RequestMethod string    `json:"request_method"`
+	RequestPath   string    `json:"request_path"`
+	RequestHeaders string   `json:"request_headers"`
+	RequestBody   string    `json:"request_body"`
+	RiskString    string    `json:"risk_string"`
+	AttackTime    time.Time `json:"attack_time"`
+}
+
+// CVE攻击统计
+type CVEStats struct {
+	TotalAttacks   int64           `json:"total_attacks"`
+	TodayAttacks   int64           `json:"today_attacks"`
+	TopAttackTypes []CVETypeStats  `json:"top_attack_types"`
+	TopAttackIPs   []CVEIPStats    `json:"top_attack_ips"`
+	RecentAttacks  []CVEAttack     `json:"recent_attacks"`
+}
+
+type CVETypeStats struct {
+	CVEType string `json:"cve_type"`
+	Count   int64  `json:"count"`
+	Percent float64 `json:"percent"`
+}
+
+type CVEIPStats struct {
+	IP      string `json:"ip"`
+	Count   int64  `json:"count"`
+	Percent float64 `json:"percent"`
+}
+
 func InitDB(db *sql.DB) error {
 	// 创建用户表
 	userTable := `
@@ -111,7 +149,7 @@ func InitDB(db *sql.DB) error {
 		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 	)`
 
-	// 创建站点表（添加CC防护字段和SSL支持）
+	// 创建站点表（添加CC防护字段、SSL支持和CVE防护）
 	siteTable := `
 	CREATE TABLE IF NOT EXISTS sites (
 		id INT AUTO_INCREMENT PRIMARY KEY,
@@ -124,6 +162,7 @@ func InitDB(db *sql.DB) error {
 		cc_limit INT DEFAULT 60,
 		cc_window_seconds INT DEFAULT 60,
 		cc_block_duration INT DEFAULT 300,
+		cve_protection BOOLEAN DEFAULT FALSE,
 		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 	)`
@@ -188,7 +227,28 @@ func InitDB(db *sql.DB) error {
 		INDEX idx_site_id (site_id)
 	)`
 
-	tables := []string{userTable, siteTable, ccTable, accessLogTable, dailyStatsTable}
+	// 创建CVE攻击记录表
+	cveAttacksTable := `
+	CREATE TABLE IF NOT EXISTS cve_attacks (
+		id BIGINT AUTO_INCREMENT PRIMARY KEY,
+		ip VARCHAR(45) NOT NULL,
+		domain VARCHAR(255) NOT NULL,
+		cve_name VARCHAR(100) NOT NULL,
+		cve_type VARCHAR(50) NOT NULL,
+		request_method VARCHAR(10) NOT NULL,
+		request_path TEXT NOT NULL,
+		request_headers TEXT,
+		request_body TEXT,
+		risk_string VARCHAR(500) NOT NULL,
+		attack_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		INDEX idx_ip (ip),
+		INDEX idx_domain (domain),
+		INDEX idx_cve_type (cve_type),
+		INDEX idx_attack_time (attack_time),
+		INDEX idx_ip_domain (ip, domain)
+	)`
+
+	tables := []string{userTable, siteTable, ccTable, accessLogTable, dailyStatsTable, cveAttacksTable}
 	
 	for _, table := range tables {
 		if _, err := db.Exec(table); err != nil {

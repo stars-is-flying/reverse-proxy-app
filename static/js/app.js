@@ -54,6 +54,9 @@ function setupEventListeners() {
     // CC防护设置切换
     document.getElementById('ccProtection').addEventListener('change', toggleCCSettings);
     
+    // CVE防护设置切换
+    document.getElementById('cveProtection').addEventListener('change', toggleCVESettings);
+    
     // CC防护参数变化时更新预览
     ['ccLimit', 'ccWindow', 'ccBlockDuration'].forEach(id => {
         document.getElementById(id).addEventListener('input', updateCCPreview);
@@ -83,6 +86,8 @@ function setupNavigation() {
                 showView('sites');
             } else if (href === '#cc-stats') {
                 showView('cc-stats');
+            } else if (href === '#cve-stats') {
+                showView('cve-stats');
             } else if (href === '#stats') {
                 showView('stats');
             } else if (href === '#logs') {
@@ -145,6 +150,15 @@ function showView(viewName) {
         currentView = 'stats';
         loadAccessStats();
         setupStatsControls();
+    } else if (viewName === 'cve-stats') {
+        document.getElementById('cveStatsView').classList.add('active');
+        document.querySelector('a[href="#cve-stats"]').classList.add('active');
+        document.getElementById('pageTitle').textContent = 'CVE防护统计';
+        // 隐藏CC统计按钮
+        const ccStatsBtn = document.getElementById('ccStatsBtn');
+        if (ccStatsBtn) ccStatsBtn.style.display = 'none';
+        currentView = 'cve-stats';
+        loadCVEStats();
     } else if (viewName === 'logs') {
         document.getElementById('logsView').classList.add('active');
         document.querySelector('a[href="#logs"]').classList.add('active');
@@ -981,7 +995,11 @@ function editSite(id) {
     document.getElementById('ccWindow').value = site.cc_window_seconds || 60;
     document.getElementById('ccBlockDuration').value = site.cc_block_duration || 300;
     
+    // CVE防护设置
+    document.getElementById('cveProtection').checked = site.cve_protection || false;
+    
     toggleCCSettings();
+    toggleCVESettings();
     document.getElementById('siteModal').style.display = 'block';
     document.body.style.overflow = 'hidden';
 }
@@ -1045,7 +1063,8 @@ async function handleSiteSubmit(e) {
             cc_protection: document.getElementById('ccProtection').checked,
             cc_limit: parseInt(document.getElementById('ccLimit').value) || 60,
             cc_window_seconds: parseInt(document.getElementById('ccWindow').value) || 60,
-            cc_block_duration: parseInt(document.getElementById('ccBlockDuration').value) || 300
+            cc_block_duration: parseInt(document.getElementById('ccBlockDuration').value) || 300,
+            cve_protection: document.getElementById('cveProtection').checked
         };
 
         // 验证输入
@@ -1398,4 +1417,247 @@ notificationStyles.textContent = `
         }
     }
 `;
+
+// CVE防护相关函数
+let cveStats = {};
+let cveLogs = [];
+let currentCVEPage = 1;
+
+// 切换CVE防护设置显示
+function toggleCVESettings() {
+    const checkbox = document.getElementById('cveProtection');
+    const settings = document.getElementById('cveSettings');
+    
+    if (checkbox.checked) {
+        settings.style.display = 'block';
+        loadCVERulesStatus();
+    } else {
+        settings.style.display = 'none';
+    }
+}
+
+// 加载CVE规则状态
+function loadCVERulesStatus() {
+    fetch('/api/cve/stats', {
+        headers: {
+            'Authorization': `Bearer ${localStorage.getItem('token')}`
+        }
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            const rulesCount = data.data.rules_count || 0;
+            document.getElementById('cveRulesStatus').textContent = 
+                `已加载 ${rulesCount} 条CVE防护规则`;
+        }
+    })
+    .catch(error => {
+        console.error('加载CVE规则状态失败:', error);
+        document.getElementById('cveRulesStatus').textContent = '规则加载失败';
+    });
+}
+
+// 加载CVE统计数据
+function loadCVEStats() {
+    fetch('/api/cve/stats', {
+        headers: {
+            'Authorization': `Bearer ${localStorage.getItem('token')}`
+        }
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            cveStats = data.data;
+            updateCVEStatsDisplay();
+            loadCVELogs();
+        } else {
+            showNotification('加载CVE统计失败: ' + data.message, 'error');
+        }
+    })
+    .catch(error => {
+        console.error('加载CVE统计失败:', error);
+        showNotification('加载CVE统计失败', 'error');
+    });
+}
+
+// 更新CVE统计显示
+function updateCVEStatsDisplay() {
+    document.getElementById('totalCVEBlocked').textContent = cveStats.total_attacks || 0;
+    document.getElementById('todayCVEBlocked').textContent = cveStats.today_attacks || 0;
+    document.getElementById('cveTypesCount').textContent = cveStats.attack_types?.length || 0;
+    
+    // 更新攻击类型统计
+    const typesGrid = document.getElementById('cveTypesGrid');
+    if (cveStats.attack_types && cveStats.attack_types.length > 0) {
+        typesGrid.innerHTML = cveStats.attack_types.map(type => `
+            <div class="cve-type-card">
+                <div class="cve-type-icon">
+                    <i class="fas fa-bug"></i>
+                </div>
+                <div class="cve-type-info">
+                    <h4>${type.cve_type}</h4>
+                    <p>${type.count} 次攻击</p>
+                </div>
+            </div>
+        `).join('');
+    } else {
+        typesGrid.innerHTML = '<p class="no-data">暂无攻击类型数据</p>';
+    }
+    
+    // 更新CVE类型过滤器
+    const typeFilter = document.getElementById('cveTypeFilter');
+    typeFilter.innerHTML = '<option value="">所有类型</option>';
+    if (cveStats.attack_types) {
+        cveStats.attack_types.forEach(type => {
+            typeFilter.innerHTML += `<option value="${type.cve_type}">${type.cve_type}</option>`;
+        });
+    }
+}
+
+// 加载CVE攻击日志
+function loadCVELogs(page = 1) {
+    const search = document.getElementById('cveLogsSearch')?.value || '';
+    const cveType = document.getElementById('cveTypeFilter')?.value || '';
+    
+    const params = new URLSearchParams({
+        page: page,
+        limit: 20
+    });
+    
+    if (search) params.append('search', search);
+    if (cveType) params.append('cve_type', cveType);
+    
+    fetch(`/api/cve/logs?${params}`, {
+        headers: {
+            'Authorization': `Bearer ${localStorage.getItem('token')}`
+        }
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            cveLogs = data.data.logs || [];
+            currentCVEPage = page;
+            updateCVELogsDisplay();
+            updateCVEPagination(data.data.total || 0, page, 20);
+        } else {
+            showNotification('加载CVE日志失败: ' + data.message, 'error');
+        }
+    })
+    .catch(error => {
+        console.error('加载CVE日志失败:', error);
+        showNotification('加载CVE日志失败', 'error');
+    });
+}
+
+// 更新CVE日志显示
+function updateCVELogsDisplay() {
+    const tbody = document.getElementById('cveRecordsBody');
+    
+    if (cveLogs.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="8" class="no-data">暂无CVE攻击记录</td></tr>';
+        return;
+    }
+    
+    tbody.innerHTML = cveLogs.map(log => {
+        const attackTime = new Date(log.attack_time).toLocaleString('zh-CN');
+        const location = getLocationText(log.location);
+        
+        return `
+            <tr>
+                <td>${attackTime}</td>
+                <td><span class="ip-badge">${log.client_ip}</span></td>
+                <td>${log.domain}</td>
+                <td><span class="cve-type-badge">${log.cve_type}</span></td>
+                <td>${location}</td>
+                <td><code class="risk-string">${escapeHtml(log.risk_string)}</code></td>
+                <td><span class="method-badge method-${log.request_method.toLowerCase()}">${log.request_method}</span></td>
+                <td>
+                    <button class="action-btn view" onclick="showCVEDetails('${log.id}')" title="查看详情">
+                        <i class="fas fa-eye"></i>
+                    </button>
+                </td>
+            </tr>
+        `;
+    }).join('');
+}
+
+// 获取攻击位置文本
+function getLocationText(location) {
+    const locationMap = {
+        'request_path': '请求路径',
+        'request_headers': '请求头',
+        'request_body': '请求体'
+    };
+    return locationMap[location] || location;
+}
+
+// 转义HTML
+function escapeHtml(text) {
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+}
+
+// 更新CVE分页
+function updateCVEPagination(total, currentPage, limit) {
+    const totalPages = Math.ceil(total / limit);
+    const pagination = document.getElementById('cvePagination');
+    
+    if (totalPages <= 1) {
+        pagination.innerHTML = '';
+        return;
+    }
+    
+    let paginationHTML = '';
+    
+    // 上一页
+    if (currentPage > 1) {
+        paginationHTML += `<button class="page-btn" onclick="loadCVELogs(${currentPage - 1})">上一页</button>`;
+    }
+    
+    // 页码
+    const startPage = Math.max(1, currentPage - 2);
+    const endPage = Math.min(totalPages, currentPage + 2);
+    
+    for (let i = startPage; i <= endPage; i++) {
+        const activeClass = i === currentPage ? 'active' : '';
+        paginationHTML += `<button class="page-btn ${activeClass}" onclick="loadCVELogs(${i})">${i}</button>`;
+    }
+    
+    // 下一页
+    if (currentPage < totalPages) {
+        paginationHTML += `<button class="page-btn" onclick="loadCVELogs(${currentPage + 1})">下一页</button>`;
+    }
+    
+    pagination.innerHTML = paginationHTML;
+}
+
+// 显示CVE攻击详情
+function showCVEDetails(attackId) {
+    // 这里可以实现显示攻击详情的模态框
+    showNotification('CVE攻击详情功能开发中...', 'info');
+}
+
+// 设置CVE日志搜索和过滤
+document.addEventListener('DOMContentLoaded', function() {
+    // CVE日志搜索
+    const cveLogsSearch = document.getElementById('cveLogsSearch');
+    if (cveLogsSearch) {
+        let searchTimeout;
+        cveLogsSearch.addEventListener('input', function() {
+            clearTimeout(searchTimeout);
+            searchTimeout = setTimeout(() => {
+                loadCVELogs(1);
+            }, 500);
+        });
+    }
+    
+    // CVE类型过滤
+    const cveTypeFilter = document.getElementById('cveTypeFilter');
+    if (cveTypeFilter) {
+        cveTypeFilter.addEventListener('change', function() {
+            loadCVELogs(1);
+        });
+    }
+});
 document.head.appendChild(notificationStyles);

@@ -962,3 +962,163 @@ func (h *Handler) ProxyHandler(c *gin.Context) {
 	// 执行代理
 	proxy.ServeHTTP(c.Writer, c.Request)
 }
+
+// CVE攻击统计
+func (h *Handler) GetCVEStats(c *gin.Context) {
+	// 获取总攻击数
+	var totalAttacks int64
+	h.db.QueryRow("SELECT COUNT(*) FROM cve_attacks").Scan(&totalAttacks)
+
+	// 获取今日攻击数
+	var todayAttacks int64
+	h.db.QueryRow(`
+		SELECT COUNT(*) FROM cve_attacks 
+		WHERE DATE(attack_time) = CURDATE()
+	`).Scan(&todayAttacks)
+
+	// 获取攻击类型统计
+	rows, err := h.db.Query(`
+		SELECT cve_type, COUNT(*) as count 
+		FROM cve_attacks 
+		GROUP BY cve_type 
+		ORDER BY count DESC 
+		LIMIT 10
+	`)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Database error"})
+		return
+	}
+	defer rows.Close()
+
+	var topAttackTypes []models.CVETypeStats
+	for rows.Next() {
+		var stat models.CVETypeStats
+		rows.Scan(&stat.CVEType, &stat.Count)
+		if totalAttacks > 0 {
+			stat.Percent = float64(stat.Count) / float64(totalAttacks) * 100
+		}
+		topAttackTypes = append(topAttackTypes, stat)
+	}
+
+	// 获取攻击IP统计
+	rows2, err := h.db.Query(`
+		SELECT ip, COUNT(*) as count 
+		FROM cve_attacks 
+		GROUP BY ip 
+		ORDER BY count DESC 
+		LIMIT 10
+	`)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Database error"})
+		return
+	}
+	defer rows2.Close()
+
+	var topAttackIPs []models.CVEIPStats
+	for rows2.Next() {
+		var stat models.CVEIPStats
+		rows2.Scan(&stat.IP, &stat.Count)
+		if totalAttacks > 0 {
+			stat.Percent = float64(stat.Count) / float64(totalAttacks) * 100
+		}
+		topAttackIPs = append(topAttackIPs, stat)
+	}
+
+	// 获取最近攻击记录
+	rows3, err := h.db.Query(`
+		SELECT id, ip, domain, cve_name, cve_type, request_method, 
+		       request_path, risk_string, attack_time 
+		FROM cve_attacks 
+		ORDER BY attack_time DESC 
+		LIMIT 20
+	`)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Database error"})
+		return
+	}
+	defer rows3.Close()
+
+	var recentAttacks []models.CVEAttack
+	for rows3.Next() {
+		var attack models.CVEAttack
+		rows3.Scan(&attack.ID, &attack.IP, &attack.Domain, &attack.CVEName,
+			&attack.CVEType, &attack.RequestMethod, &attack.RequestPath,
+			&attack.RiskString, &attack.AttackTime)
+		recentAttacks = append(recentAttacks, attack)
+	}
+
+	stats := models.CVEStats{
+		TotalAttacks:   totalAttacks,
+		TodayAttacks:   todayAttacks,
+		TopAttackTypes: topAttackTypes,
+		TopAttackIPs:   topAttackIPs,
+		RecentAttacks:  recentAttacks,
+	}
+
+	c.JSON(http.StatusOK, stats)
+}
+
+// 获取CVE攻击日志
+func (h *Handler) GetCVELogs(c *gin.Context) {
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "50"))
+	offset := (page - 1) * limit
+
+	// 构建查询条件
+	var whereClause strings.Builder
+	var args []interface{}
+	whereClause.WriteString("WHERE 1=1")
+
+	if ip := c.Query("ip"); ip != "" {
+		whereClause.WriteString(" AND ip LIKE ?")
+		args = append(args, "%"+ip+"%")
+	}
+
+	if domain := c.Query("domain"); domain != "" {
+		whereClause.WriteString(" AND domain LIKE ?")
+		args = append(args, "%"+domain+"%")
+	}
+
+	if cveType := c.Query("cve_type"); cveType != "" {
+		whereClause.WriteString(" AND cve_type = ?")
+		args = append(args, cveType)
+	}
+
+	// 获取总数
+	var total int64
+	countQuery := "SELECT COUNT(*) FROM cve_attacks " + whereClause.String()
+	h.db.QueryRow(countQuery, args...).Scan(&total)
+
+	// 获取日志数据
+	query := `
+		SELECT id, ip, domain, cve_name, cve_type, request_method, 
+		       request_path, request_headers, request_body, risk_string, attack_time 
+		FROM cve_attacks ` + whereClause.String() + `
+		ORDER BY attack_time DESC 
+		LIMIT ? OFFSET ?
+	`
+	args = append(args, limit, offset)
+
+	rows, err := h.db.Query(query, args...)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Database error"})
+		return
+	}
+	defer rows.Close()
+
+	var logs []models.CVEAttack
+	for rows.Next() {
+		var log models.CVEAttack
+		rows.Scan(&log.ID, &log.IP, &log.Domain, &log.CVEName, &log.CVEType,
+			&log.RequestMethod, &log.RequestPath, &log.RequestHeaders,
+			&log.RequestBody, &log.RiskString, &log.AttackTime)
+		logs = append(logs, log)
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"logs":  logs,
+		"total": total,
+		"page":  page,
+		"limit": limit,
+	})
+}
