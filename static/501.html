@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>访问被拦截 - 雷池安全防护</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Microsoft YaHei', Arial, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #333;
+        }
+        
+        .container {
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.1);
+            padding: 60px 40px;
+            text-align: center;
+            max-width: 600px;
+            width: 90%;
+            position: relative;
+            overflow: hidden;
+        }
+        
+        .container::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 5px;
+            background: linear-gradient(90deg, #ff6b6b, #feca57, #48dbfb, #ff9ff3);
+        }
+        
+        .shield-icon {
+            font-size: 80px;
+            color: #e74c3c;
+            margin-bottom: 30px;
+            animation: pulse 2s infinite;
+        }
+        
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.1); }
+            100% { transform: scale(1); }
+        }
+        
+        h1 {
+            font-size: 32px;
+            color: #2c3e50;
+            margin-bottom: 20px;
+            font-weight: 700;
+        }
+        
+        .error-code {
+            font-size: 18px;
+            color: #e74c3c;
+            font-weight: 600;
+            margin-bottom: 30px;
+            padding: 10px 20px;
+            background: #ffeaea;
+            border-radius: 25px;
+            display: inline-block;
+        }
+        
+        .description {
+            font-size: 16px;
+            color: #7f8c8d;
+            line-height: 1.6;
+            margin-bottom: 40px;
+        }
+        
+        .details {
+            background: #f8f9fa;
+            border-radius: 10px;
+            padding: 20px;
+            margin: 30px 0;
+            text-align: left;
+        }
+        
+        .details h3 {
+            color: #2c3e50;
+            margin-bottom: 15px;
+            font-size: 18px;
+        }
+        
+        .details ul {
+            list-style: none;
+            padding: 0;
+        }
+        
+        .details li {
+            padding: 8px 0;
+            border-bottom: 1px solid #ecf0f1;
+            display: flex;
+            justify-content: space-between;
+        }
+        
+        .details li:last-child {
+            border-bottom: none;
+        }
+        
+        .label {
+            font-weight: 600;
+            color: #34495e;
+        }
+        
+        .value {
+            color: #7f8c8d;
+            font-family: monospace;
+        }
+        
+        .actions {
+            margin-top: 40px;
+        }
+        
+        .btn {
+            display: inline-block;
+            padding: 12px 30px;
+            margin: 0 10px;
+            border-radius: 25px;
+            text-decoration: none;
+            font-weight: 600;
+            transition: all 0.3s ease;
+            border: none;
+            cursor: pointer;
+            font-size: 14px;
+        }
+        
+        .btn-primary {
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            color: white;
+        }
+        
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 20px rgba(102, 126, 234, 0.3);
+        }
+        
+        .btn-secondary {
+            background: #ecf0f1;
+            color: #2c3e50;
+        }
+        
+        .btn-secondary:hover {
+            background: #d5dbdb;
+            transform: translateY(-2px);
+        }
+        
+        .footer {
+            margin-top: 40px;
+            padding-top: 20px;
+            border-top: 1px solid #ecf0f1;
+            font-size: 14px;
+            color: #95a5a6;
+        }
+        
+        .timestamp {
+            font-family: monospace;
+            background: #f8f9fa;
+            padding: 5px 10px;
+            border-radius: 5px;
+            display: inline-block;
+            margin-top: 10px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="shield-icon">
+            🛡️
+        </div>
+        
+        <h1>访问被拦截</h1>
+        
+        <div class="error-code">
+            HTTP 403 - 安全防护已启用
+        </div>
+        
+        <div class="description">
+            您的请求被雷池安全防护系统识别为潜在的安全威胁，已被自动拦截。
+            <br>如果您认为这是误判，请联系网站管理员。
+        </div>
+        
+        <div class="details">
+            <h3>🔍 拦截详情</h3>
+            <ul>
+                <li>
+                    <span class="label">拦截时间:</span>
+                    <span class="value" id="timestamp"></span>
+                </li>
+                <li>
+                    <span class="label">您的IP:</span>
+                    <span class="value" id="clientIP"></span>
+                </li>
+                <li>
+                    <span class="label">请求域名:</span>
+                    <span class="value" id="domain"></span>
+                </li>
+                <li>
+                    <span class="label">防护类型:</span>
+                    <span class="value" id="protectionType">安全防护</span>
+                </li>
+                <li>
+                    <span class="label">拦截ID:</span>
+                    <span class="value" id="blockId"></span>
+                </li>
+            </ul>
+        </div>
+        
+        <div class="actions">
+            <a href="javascript:history.back()" class="btn btn-secondary">返回上页</a>
+            <a href="/" class="btn btn-primary">返回首页</a>
+        </div>
+        
+        <div class="footer">
+            <p>🔒 由雷池安全防护系统提供保护</p>
+            <div class="timestamp" id="fullTimestamp"></div>
+        </div>
+    </div>
+    
+    <script>
+        // 设置时间戳
+        const now = new Date();
+        const timestamp = now.toLocaleString('zh-CN');
+        const fullTimestamp = now.toISOString();
+        
+        document.getElementById('timestamp').textContent = timestamp;
+        document.getElementById('fullTimestamp').textContent = fullTimestamp;
+        
+        // 生成随机拦截ID
+        const blockId = 'BLK-' + Date.now().toString(36).toUpperCase() + '-' + Math.random().toString(36).substr(2, 5).toUpperCase();
+        document.getElementById('blockId').textContent = blockId;
+        
+        // 尝试获取客户端信息
+        fetch('/api/client-info')
+            .then(response => response.json())
+            .then(data => {
+                if (data.ip) {
+                    document.getElementById('clientIP').textContent = data.ip;
+                }
+                if (data.domain) {
+                    document.getElementById('domain').textContent = data.domain;
+                }
+            })
+            .catch(() => {
+                // 如果API不可用，使用默认值
+                document.getElementById('clientIP').textContent = '未知';
+                document.getElementById('domain').textContent = window.location.hostname;
+            });
+    </script>
+</body>
+</html>

@@ -7,7 +7,9 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -41,9 +43,9 @@ type CVEProtection struct {
 	siteConfigs map[string]bool // 域名 -> 是否启用CVE防护
 	mutex       sync.RWMutex    // 读写锁保护缓存
 	lastUpdate  time.Time       // 最后更新时间
+	errorPageHTML string        // 缓存的错误页面HTML内容
 }
 
-// 创建CVE防护实例
 func NewCVEProtection(db *sql.DB) *CVEProtection {
 	cve := &CVEProtection{
 		db:          db,
@@ -51,12 +53,71 @@ func NewCVEProtection(db *sql.DB) *CVEProtection {
 	}
 	cve.loadCVERules()
 	cve.loadSiteConfigs()
+	cve.loadErrorPage() // 加载错误页面
 	cve.startConfigRefresh()
 	return cve
 }
 
+// 加载错误页面HTML内容
+func (cve *CVEProtection) loadErrorPage() {
+	// 获取当前工作目录
+	pwd, err := os.Getwd()
+	if err != nil {
+		log.Printf("Failed to get current directory: %v", err)
+		return
+	}
+	
+	// 构建501.html文件路径
+	errorPagePath := filepath.Join(pwd, "static", "501.html")
+	
+	// 读取文件内容
+	content, err := os.ReadFile(errorPagePath)
+	if err != nil {
+		log.Printf("Failed to read 501.html: %v", err)
+		// 使用默认的错误页面
+		cve.errorPageHTML = `<!DOCTYPE html>
+<html><head><title>访问被拦截</title></head>
+<body><h1>访问被拦截</h1><p>检测到恶意请求，访问已被拦截。</p></body></html>`
+		return
+	}
+	
+	cve.errorPageHTML = string(content)
+	log.Println("✅ CVE防护错误页面加载成功")
+}
+
 // 加载CVE规则
+// 从数据库加载CVE规则
 func (cve *CVEProtection) loadCVERules() {
+	cve.mutex.Lock()
+	defer cve.mutex.Unlock()
+
+	rows, err := cve.db.Query("SELECT name, cve_type, request_type, location, risk_string FROM cve_rules WHERE status = 'active'")
+	if err != nil {
+		log.Printf("Failed to load CVE rules from database: %v", err)
+		// 如果数据库加载失败，尝试从JSON文件加载
+		cve.loadCVERulesFromJSON()
+		return
+	}
+	defer rows.Close()
+
+	var rules []CVERule
+	for rows.Next() {
+		var rule CVERule
+		err := rows.Scan(&rule.Name, &rule.CVEType, &rule.RequestType, &rule.Location, &rule.RiskString)
+		if err != nil {
+			log.Printf("Failed to scan CVE rule: %v", err)
+			continue
+		}
+		rules = append(rules, rule)
+	}
+
+	cve.rules = rules
+	cve.lastUpdate = time.Now()
+	log.Printf("✅ 从数据库加载了 %d 条CVE规则", len(rules))
+}
+
+// 从JSON文件加载CVE规则（备用方法）
+func (cve *CVEProtection) loadCVERulesFromJSON() {
 	file, err := os.Open("CVE-DEFEN.json")
 	if err != nil {
 		log.Printf("⚠️ 无法加载CVE防护规则文件: %v", err)
@@ -135,6 +196,7 @@ func (cve *CVEProtection) isCVEProtectionEnabled(domain string) bool {
 }
 
 // CVE防护中间件
+// CVE防护中间件
 func (cve *CVEProtection) CVEProtectionMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		host := c.Request.Host
@@ -154,12 +216,9 @@ func (cve *CVEProtection) CVEProtectionMiddleware() gin.HandlerFunc {
 			// 记录攻击信息
 			cve.recordCVEAttack(c, rule, clientIP, host)
 			
-			// 返回403禁止访问
-			c.JSON(http.StatusForbidden, gin.H{
-				"error":   "CVE Attack Detected",
-				"message": fmt.Sprintf("检测到%s攻击，请求已被拦截", rule.Name),
-				"cve":     rule.Name,
-			})
+			// 直接返回HTML内容，不使用模板渲染
+			c.Header("Content-Type", "text/html; charset=utf-8")
+			c.String(http.StatusForbidden, cve.errorPageHTML)
 			c.Abort()
 			return
 		}
@@ -191,9 +250,15 @@ func (cve *CVEProtection) getClientIP(c *gin.Context) string {
 
 // 检测CVE攻击
 func (cve *CVEProtection) detectCVEAttack(c *gin.Context) *CVERule {
-	for _, rule := range cve.rules {
+	log.Printf("🔍 CVE检测: 开始检测请求 %s %s", c.Request.Method, c.Request.URL.String())
+	log.Printf("🔍 CVE检测: 加载了 %d 条规则", len(cve.rules))
+	
+	for i, rule := range cve.rules {
+		log.Printf("🔍 CVE检测: 检查规则 %d - %s (类型: %s, 位置: %s, 风险字符串: %s)", i+1, rule.Name, rule.CVEType, rule.Location, rule.RiskString)
+		
 		// 检查请求方法是否匹配（如果规则指定了方法）
 		if rule.RequestType != "" && rule.RequestType != c.Request.Method {
+			log.Printf("🔍 CVE检测: 规则 %s 请求方法不匹配 (规则要求: %s, 实际: %s)", rule.Name, rule.RequestType, c.Request.Method)
 			continue
 		}
 		
@@ -205,13 +270,16 @@ func (cve *CVEProtection) detectCVEAttack(c *gin.Context) *CVERule {
 			if c.Request.URL.RawQuery != "" {
 				fullURL += "?" + c.Request.URL.RawQuery
 			}
+			log.Printf("🔍 CVE检测: 检查路径 '%s' 是否包含 '%s'", fullURL, rule.RiskString)
 			if strings.Contains(strings.ToLower(fullURL), strings.ToLower(rule.RiskString)) {
+				log.Printf("🚨 CVE检测: 在路径中发现攻击! 规则: %s", rule.Name)
 				return &rule
 			}
 		case "request_headers":
 			for _, values := range c.Request.Header {
 				for _, value := range values {
 					if strings.Contains(strings.ToLower(value), strings.ToLower(rule.RiskString)) {
+						log.Printf("🚨 CVE检测: 在请求头中发现攻击! 规则: %s", rule.Name)
 						return &rule
 					}
 				}
@@ -220,13 +288,28 @@ func (cve *CVEProtection) detectCVEAttack(c *gin.Context) *CVERule {
 			// 检查POST请求体和GET查询参数
 			if c.Request.Method == "GET" {
 				// 对于GET请求，检查查询参数
-				if strings.Contains(strings.ToLower(c.Request.URL.RawQuery), strings.ToLower(rule.RiskString)) {
+				rawQuery := c.Request.URL.RawQuery
+				log.Printf("🔍 CVE检测: 检查GET查询参数 '%s' 是否包含 '%s'", rawQuery, rule.RiskString)
+				
+				// 检查原始查询参数
+				if strings.Contains(strings.ToLower(rawQuery), strings.ToLower(rule.RiskString)) {
+					log.Printf("🚨 CVE检测: 在查询参数中发现攻击! 规则: %s", rule.Name)
 					return &rule
+				}
+				
+				// 检查URL解码后的查询参数
+				if decodedQuery, err := url.QueryUnescape(rawQuery); err == nil {
+					log.Printf("🔍 CVE检测: 检查解码后的查询参数 '%s' 是否包含 '%s'", decodedQuery, rule.RiskString)
+					if strings.Contains(strings.ToLower(decodedQuery), strings.ToLower(rule.RiskString)) {
+						log.Printf("🚨 CVE检测: 在解码后的查询参数中发现攻击! 规则: %s", rule.Name)
+						return &rule
+					}
 				}
 			} else if c.Request.Body != nil {
 				// 对于POST等请求，检查请求体
 				body, err := io.ReadAll(c.Request.Body)
 				if err == nil && strings.Contains(strings.ToLower(string(body)), strings.ToLower(rule.RiskString)) {
+					log.Printf("🚨 CVE检测: 在请求体中发现攻击! 规则: %s", rule.Name)
 					// 重新设置body供后续使用
 					c.Request.Body = io.NopCloser(strings.NewReader(string(body)))
 					return &rule
@@ -236,6 +319,7 @@ func (cve *CVEProtection) detectCVEAttack(c *gin.Context) *CVERule {
 			}
 		}
 	}
+	log.Printf("✅ CVE检测: 未发现攻击") 
 	return nil
 }
 
@@ -263,10 +347,10 @@ func (cve *CVEProtection) recordCVEAttack(c *gin.Context, rule *CVERule, clientI
 		INSERT INTO cve_attacks (
 			ip, domain, cve_name, cve_type, request_method, 
 			request_path, request_headers, request_body, 
-			risk_string, location, attack_time
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			risk_string, attack_time
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`, clientIP, domain, rule.Name, rule.CVEType, c.Request.Method,
-		c.Request.URL.Path, headers, body, rule.RiskString, rule.Location, time.Now())
+		c.Request.URL.Path, headers, body, rule.RiskString, time.Now())
 	
 	if err != nil {
 		log.Printf("记录CVE攻击失败: %v", err)
@@ -286,4 +370,23 @@ func (cve *CVEProtection) CleanupExpiredRecords() {
 	} else {
 		log.Printf("✅ CVE攻击记录清理完成")
 	}
+}
+
+// 在文件末尾添加以下方法
+
+// 手动刷新站点配置缓存
+func (cve *CVEProtection) RefreshSiteConfigs() {
+	cve.loadSiteConfigs()
+	log.Println("✅ CVE防护配置已手动刷新")
+}
+
+// 手动刷新CVE规则
+func (cve *CVEProtection) RefreshCVERules() {
+	cve.loadCVERules()
+	log.Println("✅ CVE规则已手动刷新")
+}
+
+// 获取CVE防护实例的方法（用于外部调用）
+func (cve *CVEProtection) GetInstance() *CVEProtection {
+	return cve
 }

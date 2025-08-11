@@ -69,8 +69,11 @@ func main() {
 	}
 	log.Println("✅ Database tables initialized")
 
-	// 创建处理器
-	h := handlers.NewHandler(db)
+	// 创建CVE防护实例
+	cveProtection := middleware.NewCVEProtection(db)
+
+	// 创建处理器（传递CVE防护实例）
+	h := handlers.NewHandler(db, cveProtection)
 
 	// 使用WaitGroup来同时启动服务器
 	var wg sync.WaitGroup
@@ -189,6 +192,13 @@ func setupAdminServer(h *handlers.Handler) *gin.Engine {
 			// CVE防护相关API
 			auth.GET("/cve/stats", h.GetCVEStats)
 			auth.GET("/cve/logs", h.GetCVELogs)
+			
+			// CVE规则管理API
+			auth.GET("/cve/rules", h.GetCVERules)
+			auth.POST("/cve/rules", h.AddCVERule)  // 新增的路由
+			auth.POST("/cve/rules/:id/enable", h.EnableCVERule)
+			auth.POST("/cve/rules/:id/disable", h.DisableCVERule)
+			auth.DELETE("/cve/rules/:id", h.DeleteCVERule)
 			
 			// 访问统计相关API
 			auth.GET("/stats/access", h.GetAccessStats)

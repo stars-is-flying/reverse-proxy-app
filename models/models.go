@@ -3,6 +3,7 @@ package models
 import (
 	"database/sql"
 	"time"
+	"fmt"
 )
 
 type User struct {
@@ -138,6 +139,19 @@ type CVEIPStats struct {
 	Percent float64 `json:"percent"`
 }
 
+// CVE规则模型
+type CVERule struct {
+	ID          int       `json:"id"`
+	Name        string    `json:"name"`
+	CVEType     string    `json:"cve_type"`
+	RequestType string    `json:"request_type"`
+	Location    string    `json:"location"`
+	RiskString  string    `json:"risk_string"`
+	Status      string    `json:"status"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
 func InitDB(db *sql.DB) error {
 	// 创建用户表
 	userTable := `
@@ -248,6 +262,26 @@ func InitDB(db *sql.DB) error {
 		INDEX idx_ip_domain (ip, domain)
 	)`
 
+	// 创建CVE规则表
+	cveRulesTable := `
+	CREATE TABLE IF NOT EXISTS cve_rules (
+		id INT AUTO_INCREMENT PRIMARY KEY,
+		name VARCHAR(255) NOT NULL,
+		cve_type VARCHAR(100) NOT NULL,
+		request_type VARCHAR(20),
+		location VARCHAR(50) NOT NULL,
+		risk_string TEXT NOT NULL,
+		status ENUM('active', 'disabled') DEFAULT 'active',
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+		INDEX idx_cve_type (cve_type),
+		INDEX idx_status (status)
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
+
+	if _, err := db.Exec(cveRulesTable); err != nil {
+		return fmt.Errorf("failed to create cve_rules table: %v", err)
+	}
+	
 	tables := []string{userTable, siteTable, ccTable, accessLogTable, dailyStatsTable, cveAttacksTable}
 	
 	for _, table := range tables {

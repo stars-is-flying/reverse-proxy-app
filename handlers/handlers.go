@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"reverse-proxy-app/middleware"
 	"reverse-proxy-app/models"
 	"strconv"
 	"strings"
@@ -18,6 +19,7 @@ import (
 
 type Handler struct {
 	db *sql.DB
+	cveProtection *middleware.CVEProtection
 }
 
 type Claims struct {
@@ -27,8 +29,16 @@ type Claims struct {
 
 const jwtSecret = "your-super-secret-jwt-key-change-in-production"
 
-func NewHandler(db *sql.DB) *Handler {
-	return &Handler{db: db}
+func NewHandler(db *sql.DB, cveProtection *middleware.CVEProtection) *Handler {
+	return &Handler{
+		db: db,
+		cveProtection: cveProtection,
+	}
+}
+
+// SetCVEProtection 设置CVE防护实例
+func (h *Handler) SetCVEProtection(cveProtection *middleware.CVEProtection) {
+	h.cveProtection = cveProtection
 }
 
 // 添加DB访问方法
@@ -142,7 +152,7 @@ func (h *Handler) AuthMiddleware() gin.HandlerFunc {
 // 获取站点列表
 func (h *Handler) GetSites(c *gin.Context) {
 	rows, err := h.db.Query(`
-		SELECT id, name, domain, target, status, use_ssl, cc_protection, cc_limit, cc_window_seconds, cc_block_duration, created_at, updated_at 
+		SELECT id, name, domain, target, status, use_ssl, cc_protection, cc_limit, cc_window_seconds, cc_block_duration, cve_protection, created_at, updated_at 
 		FROM sites ORDER BY created_at DESC
 	`)
 	if err != nil {
@@ -156,7 +166,7 @@ func (h *Handler) GetSites(c *gin.Context) {
 		var site models.Site
 		err := rows.Scan(&site.ID, &site.Name, &site.Domain, &site.Target, &site.Status, &site.UseSSL,
 			&site.CCProtection, &site.CCLimit, &site.CCWindowSeconds, &site.CCBlockDuration,
-			&site.CreatedAt, &site.UpdatedAt)
+			&site.CVEProtection, &site.CreatedAt, &site.UpdatedAt)
 		if err != nil {
 			continue
 		}
@@ -186,9 +196,9 @@ func (h *Handler) CreateSite(c *gin.Context) {
 	}
 
 	result, err := h.db.Exec(`
-		INSERT INTO sites (name, domain, target, status, use_ssl, cc_protection, cc_limit, cc_window_seconds, cc_block_duration) 
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, site.Name, site.Domain, site.Target, site.Status, site.UseSSL, site.CCProtection, site.CCLimit, site.CCWindowSeconds, site.CCBlockDuration)
+		INSERT INTO sites (name, domain, target, status, use_ssl, cc_protection, cc_limit, cc_window_seconds, cc_block_duration, cve_protection) 
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`, site.Name, site.Domain, site.Target, site.Status, site.UseSSL, site.CCProtection, site.CCLimit, site.CCWindowSeconds, site.CCBlockDuration, site.CVEProtection)
 	
 	if err != nil {
 		c.JSON(http.StatusConflict, gin.H{"error": "Domain already exists"})
@@ -214,13 +224,18 @@ func (h *Handler) UpdateSite(c *gin.Context) {
 
 	_, err := h.db.Exec(`
 		UPDATE sites 
-		SET name=?, domain=?, target=?, status=?, use_ssl=?, cc_protection=?, cc_limit=?, cc_window_seconds=?, cc_block_duration=? 
+		SET name=?, domain=?, target=?, status=?, use_ssl=?, cc_protection=?, cc_limit=?, cc_window_seconds=?, cc_block_duration=?, cve_protection=? 
 		WHERE id=?
-	`, site.Name, site.Domain, site.Target, site.Status, site.UseSSL, site.CCProtection, site.CCLimit, site.CCWindowSeconds, site.CCBlockDuration, id)
+	`, site.Name, site.Domain, site.Target, site.Status, site.UseSSL, site.CCProtection, site.CCLimit, site.CCWindowSeconds, site.CCBlockDuration, site.CVEProtection, id)
 	
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update site"})
 		return
+	}
+
+	// 立即刷新CVE防护配置缓存
+	if h.cveProtection != nil {
+		h.cveProtection.RefreshSiteConfigs()
 	}
 
 	c.JSON(http.StatusOK, gin.H{"message": "Site updated successfully"})
@@ -1120,5 +1135,236 @@ func (h *Handler) GetCVELogs(c *gin.Context) {
 		"total": total,
 		"page":  page,
 		"limit": limit,
+	})
+}
+
+// CVE规则管理相关API
+
+// 获取CVE规则列表
+func (h *Handler) GetCVERules(c *gin.Context) {
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "20"))
+	search := c.Query("search")
+	cveType := c.Query("type")
+	status := c.Query("status")
+
+	offset := (page - 1) * limit
+
+	// 构建查询条件
+	var whereClause strings.Builder
+	var args []interface{}
+
+	whereClause.WriteString("WHERE 1=1")
+
+	if search != "" {
+		whereClause.WriteString(" AND (name LIKE ? OR cve_type LIKE ? OR risk_string LIKE ?)")
+		searchPattern := "%" + search + "%"
+		args = append(args, searchPattern, searchPattern, searchPattern)
+	}
+
+	if cveType != "" {
+		whereClause.WriteString(" AND cve_type = ?")
+		args = append(args, cveType)
+	}
+
+	if status != "" {
+		whereClause.WriteString(" AND status = ?")
+		args = append(args, status)
+	}
+
+	// 获取总数
+	var total int64
+	countQuery := "SELECT COUNT(*) FROM cve_rules " + whereClause.String()
+	h.db.QueryRow(countQuery, args...).Scan(&total)
+
+	// 获取规则数据
+	query := `
+		SELECT id, name, cve_type, request_type, location, risk_string, status, created_at, updated_at
+		FROM cve_rules ` + whereClause.String() + `
+		ORDER BY created_at DESC 
+		LIMIT ? OFFSET ?
+	`
+	args = append(args, limit, offset)
+
+	rows, err := h.db.Query(query, args...)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Database error"})
+		return
+	}
+	defer rows.Close()
+
+	var rules []models.CVERule
+	for rows.Next() {
+		var rule models.CVERule
+		rows.Scan(&rule.ID, &rule.Name, &rule.CVEType, &rule.RequestType,
+			&rule.Location, &rule.RiskString, &rule.Status, &rule.CreatedAt, &rule.UpdatedAt)
+		rules = append(rules, rule)
+	}
+
+	// 获取统计信息
+	stats := h.getCVERulesStats()
+
+	totalPages := (total + int64(limit) - 1) / int64(limit)
+
+	c.JSON(http.StatusOK, gin.H{
+		"rules":        rules,
+		"total":        total,
+		"page":         page,
+		"limit":        limit,
+		"total_pages":  totalPages,
+		"current_page": page,
+		"stats":        stats,
+	})
+}
+
+// 获取CVE规则统计信息
+func (h *Handler) getCVERulesStats() map[string]interface{} {
+	stats := make(map[string]interface{})
+
+	// 总规则数
+	var total int64
+	h.db.QueryRow("SELECT COUNT(*) FROM cve_rules").Scan(&total)
+	stats["total"] = total
+
+	// 启用规则数
+	var active int64
+	h.db.QueryRow("SELECT COUNT(*) FROM cve_rules WHERE status = 'active'").Scan(&active)
+	stats["active"] = active
+
+	// 禁用规则数
+	var disabled int64
+	h.db.QueryRow("SELECT COUNT(*) FROM cve_rules WHERE status = 'disabled'").Scan(&disabled)
+	stats["disabled"] = disabled
+
+	// 攻击类型数
+	var types int64
+	h.db.QueryRow("SELECT COUNT(DISTINCT cve_type) FROM cve_rules").Scan(&types)
+	stats["types"] = types
+
+	return stats
+}
+
+// 启用CVE规则
+func (h *Handler) EnableCVERule(c *gin.Context) {
+	ruleID := c.Param("id")
+
+	_, err := h.db.Exec("UPDATE cve_rules SET status = 'active', updated_at = NOW() WHERE id = ?", ruleID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to enable CVE rule"})
+		return
+	}
+
+	// 刷新CVE防护配置
+	if h.cveProtection != nil {
+		h.cveProtection.RefreshCVERules()
+	}
+
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "CVE规则已启用"})
+}
+
+// 禁用CVE规则
+func (h *Handler) DisableCVERule(c *gin.Context) {
+	ruleID := c.Param("id")
+
+	_, err := h.db.Exec("UPDATE cve_rules SET status = 'disabled', updated_at = NOW() WHERE id = ?", ruleID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to disable CVE rule"})
+		return
+	}
+
+	// 刷新CVE防护配置
+	if h.cveProtection != nil {
+		h.cveProtection.RefreshCVERules()
+	}
+
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "CVE规则已禁用"})
+}
+
+// 删除CVE规则
+func (h *Handler) DeleteCVERule(c *gin.Context) {
+	ruleID := c.Param("id")
+
+	_, err := h.db.Exec("DELETE FROM cve_rules WHERE id = ?", ruleID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to delete CVE rule"})
+		return
+	}
+
+	// 刷新CVE防护配置
+	if h.cveProtection != nil {
+		h.cveProtection.RefreshCVERules()
+	}
+
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "CVE规则已删除"})
+}
+
+// 添加CVE规则
+func (h *Handler) AddCVERule(c *gin.Context) {
+	// 解析请求体
+	var rule struct {
+		Name        string `json:"name" binding:"required"`
+		CVEType     string `json:"cve_type" binding:"required"`
+		RequestType string `json:"request_type"`
+		Location    string `json:"location" binding:"required"`
+		RiskString  string `json:"risk_string" binding:"required"`
+		Status      string `json:"status"`
+	}
+
+	if err := c.ShouldBindJSON(&rule); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request data: " + err.Error()})
+		return
+	}
+
+	// 设置默认状态为active，如果未提供
+	if rule.Status == "" {
+		rule.Status = "active"
+	}
+
+	// 验证状态值
+	if rule.Status != "active" && rule.Status != "disabled" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Status must be 'active' or 'disabled'"})
+		return
+	}
+
+	// 验证location值
+	validLocations := map[string]bool{
+		"request_path": true,
+		"request_body": true,
+		"request_headers": true,
+		"request_cookies": true,
+	}
+
+	if !validLocations[rule.Location] {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid location value"})
+		return
+	}
+
+	// 插入数据库
+	result, err := h.db.Exec(
+		"INSERT INTO cve_rules (name, cve_type, request_type, location, risk_string, status) VALUES (?, ?, ?, ?, ?, ?)",
+		rule.Name, rule.CVEType, rule.RequestType, rule.Location, rule.RiskString, rule.Status,
+	)
+
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to add CVE rule: " + err.Error()})
+		return
+	}
+
+	// 获取新插入的ID
+	id, err := result.LastInsertId()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to get new rule ID"})
+		return
+	}
+
+	// 刷新CVE防护配置
+	if h.cveProtection != nil {
+		h.cveProtection.RefreshCVERules()
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "CVE规则已添加",
+		"id":     id,
 	})
 }

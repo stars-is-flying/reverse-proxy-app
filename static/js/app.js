@@ -88,6 +88,8 @@ function setupNavigation() {
                 showView('cc-stats');
             } else if (href === '#cve-stats') {
                 showView('cve-stats');
+            } else if (href === '#cve-management') {
+                showView('cve-management');
             } else if (href === '#stats') {
                 showView('stats');
             } else if (href === '#logs') {
@@ -159,6 +161,15 @@ function showView(viewName) {
         if (ccStatsBtn) ccStatsBtn.style.display = 'none';
         currentView = 'cve-stats';
         loadCVEStats();
+    } else if (viewName === 'cve-management') {
+        document.getElementById('cveManagementView').classList.add('active');
+        document.querySelector('a[href="#cve-management"]').classList.add('active');
+        document.getElementById('pageTitle').textContent = 'CVE管理';
+        // 隐藏CC统计按钮
+        const ccStatsBtn = document.getElementById('ccStatsBtn');
+        if (ccStatsBtn) ccStatsBtn.style.display = 'none';
+        currentView = 'cve-management';
+        loadCVERules();
     } else if (viewName === 'logs') {
         document.getElementById('logsView').classList.add('active');
         document.querySelector('a[href="#logs"]').classList.add('active');
@@ -839,6 +850,13 @@ function renderSites(sitesToRender) {
                 ` : ''}
             </div>
             
+            <div class="cve-protection-status">
+                <span class="cve-badge ${site.cve_protection ? 'enabled' : 'disabled'}">
+                    <i class="fas ${site.cve_protection ? 'fa-bug' : 'fa-shield'}"></i>
+                    ${site.cve_protection ? 'CVE防护已启用' : 'CVE防护未启用'}
+                </span>
+            </div>
+            
             <div class="site-card-footer">
                 <div class="date-display">
                     <i class="fas fa-calendar-alt"></i> ${formatDate(site.created_at)}
@@ -1423,6 +1441,11 @@ let cveStats = {};
 let cveLogs = [];
 let currentCVEPage = 1;
 
+// CVE规则管理相关变量
+let cveRules = [];
+let cveRulesCurrentPage = 1;
+let cveRulesTotalPages = 1;
+
 // 切换CVE防护设置显示
 function toggleCVESettings() {
     const checkbox = document.getElementById('cveProtection');
@@ -1466,17 +1489,14 @@ function loadCVEStats() {
     })
     .then(response => response.json())
     .then(data => {
-        if (data.success) {
-            cveStats = data.data;
-            updateCVEStatsDisplay();
-            loadCVELogs();
-        } else {
-            showNotification('加载CVE统计失败: ' + data.message, 'error');
-        }
+        // 直接使用返回的数据，不检查success字段
+        cveStats = data;
+        updateCVEStatsDisplay();
+        loadCVELogs();
     })
     .catch(error => {
         console.error('加载CVE统计失败:', error);
-        showNotification('加载CVE统计失败', 'error');
+        showNotification('加载CVE统计失败: ' + error.message, 'error');
     });
 }
 
@@ -1484,12 +1504,12 @@ function loadCVEStats() {
 function updateCVEStatsDisplay() {
     document.getElementById('totalCVEBlocked').textContent = cveStats.total_attacks || 0;
     document.getElementById('todayCVEBlocked').textContent = cveStats.today_attacks || 0;
-    document.getElementById('cveTypesCount').textContent = cveStats.attack_types?.length || 0;
+    document.getElementById('cveTypesCount').textContent = cveStats.top_attack_types?.length || 0;
     
     // 更新攻击类型统计
     const typesGrid = document.getElementById('cveTypesGrid');
-    if (cveStats.attack_types && cveStats.attack_types.length > 0) {
-        typesGrid.innerHTML = cveStats.attack_types.map(type => `
+    if (cveStats.top_attack_types && cveStats.top_attack_types.length > 0) {
+        typesGrid.innerHTML = cveStats.top_attack_types.map(type => `
             <div class="cve-type-card">
                 <div class="cve-type-icon">
                     <i class="fas fa-bug"></i>
@@ -1506,11 +1526,13 @@ function updateCVEStatsDisplay() {
     
     // 更新CVE类型过滤器
     const typeFilter = document.getElementById('cveTypeFilter');
-    typeFilter.innerHTML = '<option value="">所有类型</option>';
-    if (cveStats.attack_types) {
-        cveStats.attack_types.forEach(type => {
-            typeFilter.innerHTML += `<option value="${type.cve_type}">${type.cve_type}</option>`;
-        });
+    if (typeFilter) {
+        typeFilter.innerHTML = '<option value="">所有类型</option>';
+        if (cveStats.top_attack_types) {
+            cveStats.top_attack_types.forEach(type => {
+                typeFilter.innerHTML += `<option value="${type.cve_type}">${type.cve_type}</option>`;
+            });
+        }
     }
 }
 
@@ -1534,18 +1556,15 @@ function loadCVELogs(page = 1) {
     })
     .then(response => response.json())
     .then(data => {
-        if (data.success) {
-            cveLogs = data.data.logs || [];
-            currentCVEPage = page;
-            updateCVELogsDisplay();
-            updateCVEPagination(data.data.total || 0, page, 20);
-        } else {
-            showNotification('加载CVE日志失败: ' + data.message, 'error');
-        }
+        // 直接使用返回的数据，不检查success字段
+        cveLogs = data.logs || [];
+        currentCVEPage = page;
+        updateCVELogsDisplay();
+        updateCVEPagination(data.total || 0, page, 20);
     })
     .catch(error => {
         console.error('加载CVE日志失败:', error);
-        showNotification('加载CVE日志失败', 'error');
+        showNotification('加载CVE日志失败: ' + error.message, 'error');
     });
 }
 
@@ -1560,12 +1579,18 @@ function updateCVELogsDisplay() {
     
     tbody.innerHTML = cveLogs.map(log => {
         const attackTime = new Date(log.attack_time).toLocaleString('zh-CN');
-        const location = getLocationText(log.location);
+        // 根据CVE规则的位置信息推断攻击位置
+        let location = '请求路径'; // 默认值
+        if (log.request_headers && log.request_headers.trim()) {
+            location = '请求头';
+        } else if (log.request_body && log.request_body.trim()) {
+            location = '请求体';
+        }
         
         return `
             <tr>
                 <td>${attackTime}</td>
-                <td><span class="ip-badge">${log.client_ip}</span></td>
+                <td><span class="ip-badge">${log.ip}</span></td>
                 <td>${log.domain}</td>
                 <td><span class="cve-type-badge">${log.cve_type}</span></td>
                 <td>${location}</td>
@@ -1586,7 +1611,8 @@ function getLocationText(location) {
     const locationMap = {
         'request_path': '请求路径',
         'request_headers': '请求头',
-        'request_body': '请求体'
+        'request_body': '请求体',
+        'request_params': '请求参数'
     };
     return locationMap[location] || location;
 }
@@ -1638,6 +1664,186 @@ function showCVEDetails(attackId) {
     showNotification('CVE攻击详情功能开发中...', 'info');
 }
 
+// 加载CVE规则列表
+function loadCVERules(page = 1) {
+    const search = document.getElementById('cveRulesSearch')?.value || '';
+    const typeFilter = document.getElementById('cveRuleTypeFilter')?.value || '';
+    const statusFilter = document.getElementById('cveRuleStatusFilter')?.value || '';
+    
+    const params = new URLSearchParams({
+        page: page,
+        limit: 20,
+        search: search,
+        type: typeFilter,
+        status: statusFilter
+    });
+    
+    fetch(`/api/cve/rules?${params}`, {
+        headers: {
+            'Authorization': `Bearer ${localStorage.getItem('token')}`
+        }
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.rules) {
+            cveRules = data.rules;
+            cveRulesCurrentPage = data.current_page || 1;
+            cveRulesTotalPages = data.total_pages || 1;
+            updateCVERulesDisplay();
+            updateCVERulesPagination();
+            updateCVERulesStats(data.stats);
+        }
+    })
+    .catch(error => {
+        console.error('加载CVE规则失败:', error);
+        showNotification('加载CVE规则失败', 'error');
+    });
+}
+
+// 更新CVE规则显示
+function updateCVERulesDisplay() {
+    const tbody = document.getElementById('cveRulesTableBody');
+    
+    if (cveRules.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="7" class="no-data">暂无CVE规则</td></tr>';
+        return;
+    }
+    
+    tbody.innerHTML = cveRules.map(rule => {
+        const statusClass = rule.status === 'active' ? 'success' : 'warning';
+        const statusText = rule.status === 'active' ? '启用' : '禁用';
+        const statusIcon = rule.status === 'active' ? 'check-circle' : 'pause-circle';
+        
+        return `
+            <tr>
+                <td><strong>${rule.name}</strong></td>
+                <td><span class="cve-type-badge">${rule.cve_type}</span></td>
+                <td><span class="method-badge method-${(rule.request_type || 'all').toLowerCase()}">${rule.request_type || 'ALL'}</span></td>
+                <td>${getLocationText(rule.location)}</td>
+                <td><code class="risk-string">${escapeHtml(rule.risk_string)}</code></td>
+                <td><span class="status-badge ${statusClass}"><i class="fas fa-${statusIcon}"></i> ${statusText}</span></td>
+                <td>
+                    <div class="action-buttons">
+                        ${rule.status === 'active' ? 
+                            `<button class="action-btn warning" onclick="toggleCVERule('${rule.id}', 'disable')" title="禁用规则">
+                                <i class="fas fa-pause"></i>
+                            </button>` :
+                            `<button class="action-btn success" onclick="toggleCVERule('${rule.id}', 'enable')" title="启用规则">
+                                <i class="fas fa-play"></i>
+                            </button>`
+                        }
+                        <button class="action-btn danger" onclick="deleteCVERule('${rule.id}')" title="删除规则">
+                            <i class="fas fa-trash"></i>
+                        </button>
+                        <button class="action-btn view" onclick="showCVERuleDetails('${rule.id}')" title="查看详情">
+                            <i class="fas fa-eye"></i>
+                        </button>
+                    </div>
+                </td>
+            </tr>
+        `;
+    }).join('');
+}
+
+// 更新CVE规则统计
+function updateCVERulesStats(stats) {
+    if (stats) {
+        document.getElementById('totalCVERules').textContent = stats.total || 0;
+        document.getElementById('activeCVERules').textContent = stats.active || 0;
+        document.getElementById('disabledCVERules').textContent = stats.disabled || 0;
+        document.getElementById('cveRuleTypes').textContent = stats.types || 0;
+    }
+}
+
+// 更新CVE规则分页
+function updateCVERulesPagination() {
+    const pagination = document.getElementById('cveRulesPagination');
+    if (!pagination) return;
+    
+    let paginationHTML = '';
+    
+    // 上一页
+    if (cveRulesCurrentPage > 1) {
+        paginationHTML += `<button onclick="loadCVERules(${cveRulesCurrentPage - 1})" class="page-btn">上一页</button>`;
+    }
+    
+    // 页码
+    for (let i = Math.max(1, cveRulesCurrentPage - 2); i <= Math.min(cveRulesTotalPages, cveRulesCurrentPage + 2); i++) {
+        const activeClass = i === cveRulesCurrentPage ? 'active' : '';
+        paginationHTML += `<button onclick="loadCVERules(${i})" class="page-btn ${activeClass}">${i}</button>`;
+    }
+    
+    // 下一页
+    if (cveRulesCurrentPage < cveRulesTotalPages) {
+        paginationHTML += `<button onclick="loadCVERules(${cveRulesCurrentPage + 1})" class="page-btn">下一页</button>`;
+    }
+    
+    pagination.innerHTML = paginationHTML;
+}
+
+// 切换CVE规则状态
+function toggleCVERule(ruleId, action) {
+    const actionText = action === 'enable' ? '启用' : '禁用';
+    
+    if (!confirm(`确定要${actionText}这个CVE规则吗？`)) {
+        return;
+    }
+    
+    fetch(`/api/cve/rules/${ruleId}/${action}`, {
+        method: 'POST',
+        headers: {
+            'Authorization': `Bearer ${localStorage.getItem('token')}`,
+            'Content-Type': 'application/json'
+        }
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            showNotification(`CVE规则已${actionText}`, 'success');
+            loadCVERules(cveRulesCurrentPage);
+        } else {
+            showNotification(data.message || `${actionText}CVE规则失败`, 'error');
+        }
+    })
+    .catch(error => {
+        console.error(`${actionText}CVE规则失败:`, error);
+        showNotification(`${actionText}CVE规则失败`, 'error');
+    });
+}
+
+// 删除CVE规则
+function deleteCVERule(ruleId) {
+    if (!confirm('确定要删除这个CVE规则吗？删除后将无法恢复！')) {
+        return;
+    }
+    
+    fetch(`/api/cve/rules/${ruleId}`, {
+        method: 'DELETE',
+        headers: {
+            'Authorization': `Bearer ${localStorage.getItem('token')}`
+        }
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            showNotification('CVE规则已删除', 'success');
+            loadCVERules(cveRulesCurrentPage);
+        } else {
+            showNotification(data.message || '删除CVE规则失败', 'error');
+        }
+    })
+    .catch(error => {
+        console.error('删除CVE规则失败:', error);
+        showNotification('删除CVE规则失败', 'error');
+    });
+}
+
+// 显示CVE规则详情
+function showCVERuleDetails(ruleId) {
+    // 这里可以实现显示规则详情的模态框
+    showNotification('CVE规则详情功能开发中...', 'info');
+}
+
 // 设置CVE日志搜索和过滤
 document.addEventListener('DOMContentLoaded', function() {
     // CVE日志搜索
@@ -1660,4 +1866,93 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
 });
+
+// 设置CVE规则搜索和过滤
+document.addEventListener('DOMContentLoaded', function() {
+    // CVE规则搜索
+    const cveRulesSearch = document.getElementById('cveRulesSearch');
+    if (cveRulesSearch) {
+        let searchTimeout;
+        cveRulesSearch.addEventListener('input', function() {
+            clearTimeout(searchTimeout);
+            searchTimeout = setTimeout(() => {
+                loadCVERules(1);
+            }, 500);
+        });
+    }
+    
+    // CVE规则类型过滤
+    const cveRuleTypeFilter = document.getElementById('cveRuleTypeFilter');
+    if (cveRuleTypeFilter) {
+        cveRuleTypeFilter.addEventListener('change', function() {
+            loadCVERules(1);
+        });
+    }
+    
+    // CVE规则状态过滤
+    const cveRuleStatusFilter = document.getElementById('cveRuleStatusFilter');
+    if (cveRuleStatusFilter) {
+        cveRuleStatusFilter.addEventListener('change', function() {
+            loadCVERules(1);
+        });
+    }
+    
+    // CVE规则表单提交
+    const cveRuleForm = document.getElementById('cveRuleForm');
+    if (cveRuleForm) {
+        cveRuleForm.addEventListener('submit', submitCVERule);
+    }
+});
+
+// 显示添加CVE规则模态框
+function showAddCVERuleModal() {
+    // 重置表单
+    document.getElementById('cveRuleForm').reset();
+    document.getElementById('cveRuleModalTitle').textContent = '添加CVE规则';
+    
+    // 显示模态框
+    document.getElementById('cveRuleModal').style.display = 'block';
+}
+
+// 提交CVE规则表单
+function submitCVERule(event) {
+    event.preventDefault();
+    
+    const formData = {
+        name: document.getElementById('cveRuleName').value,
+        cve_type: document.getElementById('cveRuleType').value,
+        request_type: document.getElementById('cveRuleRequestType').value,
+        location: document.getElementById('cveRuleLocation').value,
+        risk_string: document.getElementById('cveRuleRiskString').value,
+        status: document.getElementById('cveRuleStatus').checked ? 'active' : 'disabled'
+    };
+    
+    fetch('/api/cve/rules', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${localStorage.getItem('token')}`
+        },
+        body: JSON.stringify(formData)
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            showNotification('CVE规则已添加', 'success');
+            closeCVERuleModal();
+            loadCVERules(cveRulesCurrentPage);
+        } else {
+            showNotification(data.error || '添加CVE规则失败', 'error');
+        }
+    })
+    .catch(error => {
+        console.error('添加CVE规则失败:', error);
+        showNotification('添加CVE规则失败', 'error');
+    });
+}
+
+// 关闭CVE规则模态框
+function closeCVERuleModal() {
+    document.getElementById('cveRuleModal').style.display = 'none';
+}
 document.head.appendChild(notificationStyles);
