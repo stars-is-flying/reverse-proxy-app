@@ -1,8 +1,15 @@
 package main
 
 import (
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"database/sql"
+	"encoding/pem"
 	"log"
+	"math/big"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,7 +19,6 @@ import (
 	"reverse-proxy-app/models"
 	"sync"
 	"time"
-
 	"github.com/gin-gonic/gin"
 	_ "github.com/go-sql-driver/mysql"
 )
@@ -31,6 +37,15 @@ func main() {
 		log.Fatal("Static directory not found:", staticDir)
 	}
 	log.Printf("Static directory found: %s", staticDir)
+
+	// 检查证书目录是否存在，如果不存在则创建
+	certsDir := filepath.Join(pwd, "certs")
+	if _, err := os.Stat(certsDir); os.IsNotExist(err) {
+		if err := os.MkdirAll(certsDir, 0755); err != nil {
+			log.Fatal("Failed to create certs directory:", err)
+		}
+		log.Printf("Created certs directory: %s", certsDir)
+	}
 
 	// 初始化配置
 	cfg := config.Load()
@@ -57,9 +72,9 @@ func main() {
 	// 创建处理器
 	h := handlers.NewHandler(db)
 
-	// 使用WaitGroup来同时启动两个服务器
+	// 使用WaitGroup来同时启动服务器
 	var wg sync.WaitGroup
-	wg.Add(2)
+	wg.Add(3)
 
 	// 启动管理界面服务器 (8080端口)
 	go func() {
@@ -72,21 +87,46 @@ func main() {
 		}
 	}()
 
-	// 启动反向代理服务器 (80端口)
+	// 启动HTTP反向代理服务器 (80端口)
 	go func() {
 		defer wg.Done()
 		proxyServer := setupProxyServer(h)
-		log.Printf("🔄 **反向代理启动** - 端口: %s", cfg.ProxyPort)
-		log.Printf("🚀 代理入口: http://localhost:%s", cfg.ProxyPort)
+		log.Printf("🔄 **HTTP反向代理启动** - 端口: %s", cfg.ProxyPort)
+		log.Printf("🚀 HTTP代理入口: http://localhost:%s", cfg.ProxyPort)
 		if err := http.ListenAndServe(":"+cfg.ProxyPort, proxyServer); err != nil {
-			log.Fatal("Proxy server failed:", err)
+			log.Fatal("HTTP Proxy server failed:", err)
+		}
+	}()
+
+	// 启动HTTPS反向代理服务器 (443端口)
+	go func() {
+		defer wg.Done()
+		proxyServer := setupProxyServer(h)
+		log.Printf("🔒 **HTTPS反向代理启动** - 端口: %s", cfg.ProxySSLPort)
+		log.Printf("🚀 HTTPS代理入口: https://localhost:%s", cfg.ProxySSLPort)
+		
+		// 检查证书文件是否存在
+		if _, err := os.Stat(cfg.SSLCertFile); os.IsNotExist(err) {
+			log.Printf("⚠️ SSL证书文件不存在: %s，生成自签名证书...", cfg.SSLCertFile)
+			// 如果证书不存在，生成自签名证书
+			if err := generateSelfSignedCert(cfg.SSLCertFile, cfg.SSLKeyFile); err != nil {
+				log.Printf("⚠️ 无法生成自签名证书: %v，HTTPS服务将不可用", err)
+				return
+			}
+			log.Printf("✅ 自签名证书生成成功: %s", cfg.SSLCertFile)
+		}
+
+		if err := http.ListenAndServeTLS(":"+cfg.ProxySSLPort, cfg.SSLCertFile, cfg.SSLKeyFile, proxyServer); err != nil {
+			log.Printf("⚠️ HTTPS Proxy server failed: %v", err)
+			return
 		}
 	}()
 
 	log.Println("🎉 服务器启动完成!")
 	log.Println("==================================================")
 	log.Printf("管理界面: http://localhost:%s", cfg.AdminPort)
-	log.Printf("代理入口: http://localhost:%s", cfg.ProxyPort)
+	log.Printf("HTTP代理入口: http://localhost:%s", cfg.ProxyPort)
+	log.Printf("HTTPS代理入口: https://localhost:%s", cfg.ProxySSLPort)
 	log.Println("==================================================")
 
 	wg.Wait()
@@ -202,6 +242,7 @@ func setupProxyServer(h *handlers.Handler) *gin.Engine {
 			"status":  "ok",
 			"service": "proxy",
 			"message": "反向代理运行正常",
+			"protocol": c.Request.Proto,
 		})
 	})
 
@@ -209,4 +250,68 @@ func setupProxyServer(h *handlers.Handler) *gin.Engine {
 	r.NoRoute(h.ProxyHandler)
 
 	return r
+}
+
+// 生成自签名证书
+func generateSelfSignedCert(certFile, keyFile string) error {
+	// 生成私钥
+	privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		return err
+	}
+
+	// 准备证书模板
+	notBefore := time.Now()
+	notAfter := notBefore.Add(365 * 24 * time.Hour) // 1年有效期
+
+	serialNumber, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
+	if err != nil {
+		return err
+	}
+
+	template := x509.Certificate{
+		SerialNumber: serialNumber,
+		Subject: pkix.Name{
+			Organization: []string{"雷池反向代理自签名证书"},
+			CommonName:   "localhost",
+		},
+		NotBefore:             notBefore,
+		NotAfter:              notAfter,
+		KeyUsage:              x509.KeyUsageKeyEncipherment | x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		BasicConstraintsValid: true,
+		IPAddresses:           []net.IP{net.ParseIP("127.0.0.1")},
+		DNSNames:              []string{"localhost"},
+	}
+
+	// 创建证书
+	derBytes, err := x509.CreateCertificate(rand.Reader, &template, &template, &privateKey.PublicKey, privateKey)
+	if err != nil {
+		return err
+	}
+
+	// 保存证书到文件
+	certOut, err := os.Create(certFile)
+	if err != nil {
+		return err
+	}
+	defer certOut.Close()
+
+	if err := pem.Encode(certOut, &pem.Block{Type: "CERTIFICATE", Bytes: derBytes}); err != nil {
+		return err
+	}
+
+	// 保存私钥到文件
+	keyOut, err := os.Create(keyFile)
+	if err != nil {
+		return err
+	}
+	defer keyOut.Close()
+
+	privateKeyBytes := x509.MarshalPKCS1PrivateKey(privateKey)
+	if err := pem.Encode(keyOut, &pem.Block{Type: "RSA PRIVATE KEY", Bytes: privateKeyBytes}); err != nil {
+		return err
+	}
+
+	return nil
 }

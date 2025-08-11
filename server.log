@@ -1,0 +1,19 @@
+nohup: ignoring input
+2025/08/10 22:47:23 Current working directory: /home/kali/reverse-proxy-app
+2025/08/10 22:47:23 Static directory found: /home/kali/reverse-proxy-app/static
+2025/08/10 22:47:23 ✅ Successfully connected to database
+2025/08/10 22:47:23 ✅ Database tables initialized
+2025/08/10 22:47:23 🎉 服务器启动完成!
+2025/08/10 22:47:23 ==================================================
+2025/08/10 22:47:23 管理界面: http://localhost:8080
+2025/08/10 22:47:23 HTTP代理入口: http://localhost:80
+2025/08/10 22:47:23 HTTPS代理入口: https://localhost:443
+2025/08/10 22:47:23 ==================================================
+2025/08/10 22:47:23 🔒 **HTTPS反向代理启动** - 端口: 443
+2025/08/10 22:47:23 🚀 HTTPS代理入口: https://localhost:443
+2025/08/10 22:47:23 🔄 **HTTP反向代理启动** - 端口: 80
+2025/08/10 22:47:23 🚀 HTTP代理入口: http://localhost:80
+2025/08/10 22:47:23 🌐 **管理界面启动** - 端口: 8080
+2025/08/10 22:47:23 📱 访问地址: http://localhost:8080
+2025/08/10 22:47:23 HTTP Proxy server failed:listen tcp :80: bind: address already in use
+exit status 1

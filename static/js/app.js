@@ -80,7 +80,7 @@ function setupNavigation() {
             if (href === '#dashboard') {
                 showView('dashboard');
             } else if (href === '#sites') {
-                showView('dashboard');
+                showView('sites');
             } else if (href === '#cc-stats') {
                 showView('cc-stats');
             } else if (href === '#stats') {
@@ -112,35 +112,48 @@ function showView(viewName) {
     if (viewName === 'dashboard') {
         document.getElementById('dashboardView').classList.add('active');
         document.querySelector('a[href="#dashboard"]').classList.add('active');
-        document.getElementById('pageTitle').textContent = '站点管理';
-        document.getElementById('addSiteBtn').style.display = 'flex';
-        document.getElementById('ccStatsBtn').style.display = 'none';
+        document.getElementById('pageTitle').textContent = '仪表盘';
+        // 隐藏CC统计按钮
+        const ccStatsBtn = document.getElementById('ccStatsBtn');
+        if (ccStatsBtn) ccStatsBtn.style.display = 'none';
         currentView = 'dashboard';
+    } else if (viewName === 'sites') {
+        document.getElementById('sitesView').classList.add('active');
+        document.querySelector('a[href="#sites"]').classList.add('active');
+        document.getElementById('pageTitle').textContent = '站点管理';
+        // 隐藏CC统计按钮
+        const ccStatsBtn = document.getElementById('ccStatsBtn');
+        if (ccStatsBtn) ccStatsBtn.style.display = 'none';
+        currentView = 'sites';
+        loadSites();
     } else if (viewName === 'cc-stats') {
         document.getElementById('ccStatsView').classList.add('active');
         document.querySelector('a[href="#cc-stats"]').classList.add('active');
         document.getElementById('pageTitle').textContent = 'CC防护统计';
-        document.getElementById('addSiteBtn').style.display = 'none';
-        document.getElementById('ccStatsBtn').style.display = 'flex';
+        // 显示CC统计按钮
+        const ccStatsBtn = document.getElementById('ccStatsBtn');
+        if (ccStatsBtn) ccStatsBtn.style.display = 'flex';
         currentView = 'cc-stats';
         loadCCStats();
     } else if (viewName === 'stats') {
         document.getElementById('statsView').classList.add('active');
         document.querySelector('a[href="#stats"]').classList.add('active');
         document.getElementById('pageTitle').textContent = '访问统计';
-        document.getElementById('addSiteBtn').style.display = 'none';
-        document.getElementById('ccStatsBtn').style.display = 'none';
+        // 隐藏CC统计按钮
+        const ccStatsBtn = document.getElementById('ccStatsBtn');
+        if (ccStatsBtn) ccStatsBtn.style.display = 'none';
         currentView = 'stats';
         loadAccessStats();
         setupStatsControls();
     } else if (viewName === 'logs') {
-        showView('stats'); // 日志包含在统计页面中
-        // 滚动到日志区域
-        setTimeout(() => {
-            document.querySelector('.logs-table-container').scrollIntoView({ 
-                behavior: 'smooth' 
-            });
-        }, 100);
+        document.getElementById('logsView').classList.add('active');
+        document.querySelector('a[href="#logs"]').classList.add('active');
+        document.getElementById('pageTitle').textContent = '访问日志';
+        // 隐藏CC统计按钮
+        const ccStatsBtn = document.getElementById('ccStatsBtn');
+        if (ccStatsBtn) ccStatsBtn.style.display = 'none';
+        currentView = 'logs';
+        loadAccessLogs();
     }
 }
 
@@ -758,73 +771,65 @@ async function loadCCStats() {
 
 // 渲染站点列表
 function renderSites(sitesToRender) {
-    const tbody = document.getElementById('sitesTableBody');
+    const sitesGrid = document.getElementById('sitesGrid');
     
     if (!sitesToRender || sitesToRender.length === 0) {
-        tbody.innerHTML = `
-            <tr>
-                <td colspan="7" class="empty-state">
-                    <div class="empty-content">
-                        <i class="fas fa-inbox"></i>
-                        <h3>暂无站点数据</h3>
-                        <p>点击右上角"添加站点"按钮创建您的第一个反向代理站点</p>
-                        <button class="btn-primary" onclick="showAddModal()">
-                            <i class="fas fa-plus"></i>
-                            立即添加
-                        </button>
-                    </div>
-                </td>
-            </tr>
+        sitesGrid.innerHTML = `
+            <div class="empty-state">
+                <div class="empty-content">
+                    <i class="fas fa-inbox"></i>
+                    <h3>暂无站点数据</h3>
+                    <p>点击右上角"添加站点"按钮创建您的第一个反向代理站点</p>
+                    <button class="btn-primary" onclick="showAddModal()">
+                        <i class="fas fa-plus"></i>
+                        立即添加
+                    </button>
+                </div>
+            </div>
         `;
         return;
     }
 
-    tbody.innerHTML = sitesToRender.map(site => `
-        <tr>
-            <td>
-                <div class="site-name">
-                    <strong>${site.name}</strong>
-                </div>
-            </td>
-            <td>
-                <div class="domain-display">
-                    <i class="fas fa-globe"></i>
-                    ${site.domain}
-                </div>
-            </td>
-            <td>
-                <div class="target-display">
-                    <i class="fas fa-external-link-alt"></i>
-                    ${site.target}
-                </div>
-            </td>
-            <td>
-                <div class="cc-protection-status">
-                    <span class="cc-badge ${site.cc_protection ? 'enabled' : 'disabled'}">
-                        <i class="fas ${site.cc_protection ? 'fa-shield-alt' : 'fa-shield'}"></i>
-                        ${site.cc_protection ? '已启用' : '未启用'}
-                    </span>
-                    ${site.cc_protection ? `
-                        <div class="cc-details">
-                            <small>${site.cc_limit}次/${site.cc_window_seconds}秒</small>
-                            <small>封禁${Math.round(site.cc_block_duration/60)}分钟</small>
-                        </div>
-                    ` : ''}
-                </div>
-            </td>
-            <td>
+    sitesGrid.innerHTML = sitesToRender.map(site => `
+        <div class="site-card">
+            <div class="site-card-header">
+                <div class="site-card-title">${site.name}</div>
                 <span class="status-badge ${site.status ? 'active' : 'inactive'}">
                     <i class="fas ${site.status ? 'fa-check-circle' : 'fa-pause-circle'}"></i>
                     ${site.status ? '运行中' : '已暂停'}
                 </span>
-            </td>
-            <td>
+            </div>
+            
+            <div class="site-card-domain">
+                <i class="fas ${site.use_ssl ? 'fa-lock' : 'fa-globe'}"></i>
+                ${site.domain}
+                <span class="protocol-badge ${site.use_ssl ? 'https' : 'http'}">
+                    ${site.use_ssl ? 'HTTPS' : 'HTTP'}
+                </span>
+            </div>
+            
+            <div class="site-card-target">
+                <i class="fas fa-external-link-alt"></i> ${site.target}
+            </div>
+            
+            <div class="cc-protection-status">
+                <span class="cc-badge ${site.cc_protection ? 'enabled' : 'disabled'}">
+                    <i class="fas ${site.cc_protection ? 'fa-shield-alt' : 'fa-shield'}"></i>
+                    ${site.cc_protection ? 'CC防护已启用' : 'CC防护未启用'}
+                </span>
+                ${site.cc_protection ? `
+                    <div class="cc-details">
+                        <small>${site.cc_limit}次/${site.cc_window_seconds}秒</small>
+                        <small>封禁${Math.round(site.cc_block_duration/60)}分钟</small>
+                    </div>
+                ` : ''}
+            </div>
+            
+            <div class="site-card-footer">
                 <div class="date-display">
-                    ${formatDate(site.created_at)}
+                    <i class="fas fa-calendar-alt"></i> ${formatDate(site.created_at)}
                 </div>
-            </td>
-            <td>
-                <div class="action-buttons">
+                <div class="site-card-actions">
                     <button class="action-btn edit" onclick="editSite(${site.id})" title="编辑">
                         <i class="fas fa-edit"></i>
                     </button>
@@ -835,8 +840,8 @@ function renderSites(sitesToRender) {
                         <i class="fas fa-trash"></i>
                     </button>
                 </div>
-            </td>
-        </tr>
+            </div>
+        </div>
     `).join('');
 }
 
@@ -930,11 +935,15 @@ function showAddModal() {
     currentEditId = null;
     document.getElementById('modalTitle').textContent = '添加站点';
     document.getElementById('siteForm').reset();
+    
+    // 重置表单默认值
     document.getElementById('siteStatus').checked = true;
+    document.getElementById('protocolHttp').checked = true; // 默认选择HTTP
     document.getElementById('ccProtection').checked = false;
     document.getElementById('ccLimit').value = 60;
     document.getElementById('ccWindow').value = 60;
     document.getElementById('ccBlockDuration').value = 300;
+    
     toggleCCSettings();
     document.getElementById('siteModal').style.display = 'block';
     document.body.style.overflow = 'hidden';
@@ -950,8 +959,21 @@ function editSite(id) {
     document.getElementById('siteId').value = site.id;
     document.getElementById('siteName').value = site.name;
     document.getElementById('siteDomain').value = site.domain;
-    document.getElementById('siteTarget').value = site.target;
+    
+    // 处理目标地址：移除http://前缀
+    let targetValue = site.target;
+    if (targetValue.startsWith('http://')) {
+        targetValue = targetValue.substring(7);
+    } else if (targetValue.startsWith('https://')) {
+        targetValue = targetValue.substring(8);
+    }
+    document.getElementById('siteTarget').value = targetValue;
+    
     document.getElementById('siteStatus').checked = site.status;
+    
+    // 设置协议选择
+    const protocol = site.use_ssl ? 'https' : 'http';
+    document.querySelector(`input[name="protocol"][value="${protocol}"]`).checked = true;
     
     // CC防护设置
     document.getElementById('ccProtection').checked = site.cc_protection || false;
@@ -1001,11 +1023,25 @@ async function handleSiteSubmit(e) {
         submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 保存中...';
         submitBtn.disabled = true;
 
+        // 获取协议选择
+        const protocol = document.querySelector('input[name="protocol"]:checked').value;
+        const targetValue = document.getElementById('siteTarget').value.trim();
+        
+        // 验证目标地址格式 (IP:端口)
+        const targetPattern = /^[^:]+:\d+$/;
+        if (!targetPattern.test(targetValue)) {
+            throw new Error('目标地址格式不正确，请使用 IP地址:端口号 格式（如：192.168.1.100:3000）');
+        }
+        
+        // 构建完整的目标地址
+        const fullTarget = `${protocol}://${targetValue}`;
+
         const formData = {
             name: document.getElementById('siteName').value.trim(),
             domain: document.getElementById('siteDomain').value.trim(),
-            target: document.getElementById('siteTarget').value.trim(),
+            target: fullTarget,
             status: document.getElementById('siteStatus').checked,
+            use_ssl: protocol === 'https',
             cc_protection: document.getElementById('ccProtection').checked,
             cc_limit: parseInt(document.getElementById('ccLimit').value) || 60,
             cc_window_seconds: parseInt(document.getElementById('ccWindow').value) || 60,

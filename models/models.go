@@ -19,13 +19,14 @@ type Site struct {
 	Domain      string    `json:"domain"`
 	Target      string    `json:"target"`
 	Status      bool      `json:"status"`
+	UseSSL      bool      `json:"use_ssl"`           // 是否使用SSL/HTTPS
 	// CC防护配置
 	CCProtection     bool  `json:"cc_protection"`      // 是否启用CC防护
 	CCLimit          int   `json:"cc_limit"`           // 每分钟允许请求数
 	CCWindowSeconds  int   `json:"cc_window_seconds"`  // 统计窗口时间(秒)
 	CCBlockDuration  int   `json:"cc_block_duration"`  // 封禁时长(秒)
 	CreatedAt        time.Time `json:"created_at"`
-	UpdatedAt        time.Time `json:"updated_at"`
+	UpdatedAt        time.Time `json:"updated_at"` 
 }
 
 // CC防护访问记录
@@ -110,7 +111,7 @@ func InitDB(db *sql.DB) error {
 		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 	)`
 
-	// 创建站点表（添加CC防护字段）
+	// 创建站点表（添加CC防护字段和SSL支持）
 	siteTable := `
 	CREATE TABLE IF NOT EXISTS sites (
 		id INT AUTO_INCREMENT PRIMARY KEY,
@@ -118,6 +119,7 @@ func InitDB(db *sql.DB) error {
 		domain VARCHAR(255) UNIQUE NOT NULL,
 		target VARCHAR(255) NOT NULL,
 		status BOOLEAN DEFAULT TRUE,
+		use_ssl BOOLEAN DEFAULT FALSE,
 		cc_protection BOOLEAN DEFAULT FALSE,
 		cc_limit INT DEFAULT 60,
 		cc_window_seconds INT DEFAULT 60,

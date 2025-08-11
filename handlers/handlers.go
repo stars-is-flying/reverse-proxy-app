@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"crypto/tls"
 	"database/sql"
 	"net/http"
 	"net/http/httputil"
@@ -141,7 +142,7 @@ func (h *Handler) AuthMiddleware() gin.HandlerFunc {
 // 获取站点列表
 func (h *Handler) GetSites(c *gin.Context) {
 	rows, err := h.db.Query(`
-		SELECT id, name, domain, target, status, cc_protection, cc_limit, cc_window_seconds, cc_block_duration, created_at, updated_at 
+		SELECT id, name, domain, target, status, use_ssl, cc_protection, cc_limit, cc_window_seconds, cc_block_duration, created_at, updated_at 
 		FROM sites ORDER BY created_at DESC
 	`)
 	if err != nil {
@@ -153,7 +154,7 @@ func (h *Handler) GetSites(c *gin.Context) {
 	var sites []models.Site
 	for rows.Next() {
 		var site models.Site
-		err := rows.Scan(&site.ID, &site.Name, &site.Domain, &site.Target, &site.Status, 
+		err := rows.Scan(&site.ID, &site.Name, &site.Domain, &site.Target, &site.Status, &site.UseSSL,
 			&site.CCProtection, &site.CCLimit, &site.CCWindowSeconds, &site.CCBlockDuration,
 			&site.CreatedAt, &site.UpdatedAt)
 		if err != nil {
@@ -185,9 +186,9 @@ func (h *Handler) CreateSite(c *gin.Context) {
 	}
 
 	result, err := h.db.Exec(`
-		INSERT INTO sites (name, domain, target, status, cc_protection, cc_limit, cc_window_seconds, cc_block_duration) 
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-	`, site.Name, site.Domain, site.Target, site.Status, site.CCProtection, site.CCLimit, site.CCWindowSeconds, site.CCBlockDuration)
+		INSERT INTO sites (name, domain, target, status, use_ssl, cc_protection, cc_limit, cc_window_seconds, cc_block_duration) 
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`, site.Name, site.Domain, site.Target, site.Status, site.UseSSL, site.CCProtection, site.CCLimit, site.CCWindowSeconds, site.CCBlockDuration)
 	
 	if err != nil {
 		c.JSON(http.StatusConflict, gin.H{"error": "Domain already exists"})
@@ -213,9 +214,9 @@ func (h *Handler) UpdateSite(c *gin.Context) {
 
 	_, err := h.db.Exec(`
 		UPDATE sites 
-		SET name=?, domain=?, target=?, status=?, cc_protection=?, cc_limit=?, cc_window_seconds=?, cc_block_duration=? 
+		SET name=?, domain=?, target=?, status=?, use_ssl=?, cc_protection=?, cc_limit=?, cc_window_seconds=?, cc_block_duration=? 
 		WHERE id=?
-	`, site.Name, site.Domain, site.Target, site.Status, site.CCProtection, site.CCLimit, site.CCWindowSeconds, site.CCBlockDuration, id)
+	`, site.Name, site.Domain, site.Target, site.Status, site.UseSSL, site.CCProtection, site.CCLimit, site.CCWindowSeconds, site.CCBlockDuration, id)
 	
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update site"})
@@ -835,8 +836,8 @@ func (h *Handler) ProxyHandler(c *gin.Context) {
 	host := c.Request.Host
 	
 	var site models.Site
-	err := h.db.QueryRow("SELECT id, name, target, status FROM sites WHERE domain = ?", host).
-		Scan(&site.ID, &site.Name, &site.Target, &site.Status)
+	err := h.db.QueryRow("SELECT id, name, target, status, use_ssl FROM sites WHERE domain = ?", host).
+		Scan(&site.ID, &site.Name, &site.Target, &site.Status, &site.UseSSL)
 
 	if err != nil {
 		if err == sql.ErrNoRows {
@@ -908,6 +909,13 @@ func (h *Handler) ProxyHandler(c *gin.Context) {
 	// 创建反向代理
 	proxy := httputil.NewSingleHostReverseProxy(targetURL)
 	
+	// 配置自定义Transport以支持HTTPS目标服务器
+	proxy.Transport = &http.Transport{
+		TLSClientConfig: &tls.Config{
+			InsecureSkipVerify: true, // 跳过SSL证书验证
+		},
+	}
+	
 	// 自定义Director函数
 	proxy.Director = func(req *http.Request) {
 		req.URL.Scheme = targetURL.Scheme
@@ -917,7 +925,13 @@ func (h *Handler) ProxyHandler(c *gin.Context) {
 		// 添加原始主机头
 		req.Header.Set("X-Original-Host", host)
 		req.Header.Set("X-Forwarded-For", c.ClientIP())
-		req.Header.Set("X-Forwarded-Proto", "http")
+		
+		// 根据请求协议设置X-Forwarded-Proto
+		proto := "http"
+		if c.Request.TLS != nil || site.UseSSL {
+			proto = "https"
+		}
+		req.Header.Set("X-Forwarded-Proto", proto)
 	}
 
 	// 错误处理
