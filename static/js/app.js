@@ -815,66 +815,71 @@ function renderSites(sitesToRender) {
         return;
     }
 
-    sitesGrid.innerHTML = sitesToRender.map(site => `
-        <div class="site-card">
-            <div class="site-card-header">
-                <div class="site-card-title">${site.name}</div>
-                <span class="status-badge ${site.status ? 'active' : 'inactive'}">
-                    <i class="fas ${site.status ? 'fa-check-circle' : 'fa-pause-circle'}"></i>
-                    ${site.status ? '运行中' : '已暂停'}
-                </span>
-            </div>
+    sitesGrid.innerHTML = sitesToRender.map(site => {
+        const statusClass = site.status ? 'running' : 'paused';
+        const statusText = site.status ? '运行中' : '已暂停';
+        const toggleText = site.status ? '暂停' : '启用';
+        const toggleIcon = site.status ? 'pause' : 'play';
+        
+        // CC防护状态显示
+        const ccStatus = site.cc_protection ? 
+            `<span class="protection-enabled">已启用</span>
+             <div class="protection-details">
+                 <small>限制: ${site.cc_limit}次/${site.cc_window_seconds}秒</small><br>
+                 <small>封禁: ${Math.round(site.cc_block_duration/60)}分钟</small>
+             </div>` : 
+            '<span class="protection-disabled">未启用</span>';
             
-            <div class="site-card-domain">
-                <i class="fas ${site.use_ssl ? 'fa-lock' : 'fa-globe'}"></i>
-                ${site.domain}
-                <span class="protocol-badge ${site.use_ssl ? 'https' : 'http'}">
-                    ${site.use_ssl ? 'HTTPS' : 'HTTP'}
-                </span>
-            </div>
-            
-            <div class="site-card-target">
-                <i class="fas fa-external-link-alt"></i> ${site.target}
-            </div>
-            
-            <div class="cc-protection-status">
-                <span class="cc-badge ${site.cc_protection ? 'enabled' : 'disabled'}">
-                    <i class="fas ${site.cc_protection ? 'fa-shield-alt' : 'fa-shield'}"></i>
-                    ${site.cc_protection ? 'CC防护已启用' : 'CC防护未启用'}
-                </span>
-                ${site.cc_protection ? `
-                    <div class="cc-details">
-                        <small>${site.cc_limit}次/${site.cc_window_seconds}秒</small>
-                        <small>封禁${Math.round(site.cc_block_duration/60)}分钟</small>
-                    </div>
-                ` : ''}
-            </div>
-            
-            <div class="cve-protection-status">
-                <span class="cve-badge ${site.cve_protection ? 'enabled' : 'disabled'}">
-                    <i class="fas ${site.cve_protection ? 'fa-bug' : 'fa-shield'}"></i>
-                    ${site.cve_protection ? 'CVE防护已启用' : 'CVE防护未启用'}
-                </span>
-            </div>
-            
-            <div class="site-card-footer">
-                <div class="date-display">
-                    <i class="fas fa-calendar-alt"></i> ${formatDate(site.created_at)}
+        // CVE防护状态显示
+        const cveStatus = site.cve_protection ? 
+            '<span class="protection-enabled">已启用</span>' : 
+            '<span class="protection-disabled">未启用</span>';
+        
+        return `
+            <div class="site-card">
+                <div class="site-header">
+                    <h3>${site.name}</h3>
+                    <span class="status-badge ${statusClass}">${statusText}</span>
                 </div>
-                <div class="site-card-actions">
-                    <button class="action-btn edit" onclick="editSite(${site.id})" title="编辑">
-                        <i class="fas fa-edit"></i>
+                
+                <div class="site-info">
+                    <p><strong>域名:</strong> ${site.domain}</p>
+                    <p><strong>目标:</strong> ${site.target}</p>
+                </div>
+                
+                <div class="protection-section">
+                    <div class="protection-item">
+                        <span class="protection-label">CC防护:</span>
+                        ${ccStatus}
+                        <button class="toggle-protection-btn ${site.cc_protection ? 'enabled' : 'disabled'}" 
+                                onclick="toggleCCProtection(${site.id})" 
+                                title="${site.cc_protection ? '关闭' : '开启'}CC防护">
+                            <i class="fas fa-${site.cc_protection ? 'toggle-on' : 'toggle-off'}"></i>
+                        </button>
+                    </div>
+                    
+                    <div class="protection-item">
+                        <span class="protection-label">CVE防护:</span>
+                        ${cveStatus}
+                        <button class="toggle-protection-btn ${site.cve_protection ? 'enabled' : 'disabled'}" 
+                                onclick="toggleCVEProtection(${site.id})" 
+                                title="${site.cve_protection ? '关闭' : '开启'}CVE防护">
+                            <i class="fas fa-${site.cve_protection ? 'toggle-on' : 'toggle-off'}"></i>
+                        </button>
+                    </div>
+                </div>
+                
+                <div class="site-actions">
+                    <button class="action-btn toggle" onclick="toggleSite(${site.id})" title="${toggleText}站点">
+                        <i class="fas fa-${toggleIcon}"></i>
                     </button>
-                    <button class="action-btn toggle ${site.status ? 'pause' : 'play'}" onclick="toggleSite(${site.id})" title="${site.status ? '暂停' : '启用'}">
-                        <i class="fas ${site.status ? 'fa-pause' : 'fa-play'}"></i>
-                    </button>
-                    <button class="action-btn delete" onclick="deleteSite(${site.id})" title="删除">
+                    <button class="action-btn delete" onclick="deleteSite(${site.id})" title="删除站点">
                         <i class="fas fa-trash"></i>
                     </button>
                 </div>
             </div>
-        </div>
-    `).join('');
+        `;
+    }).join('');
 }
 
 // 渲染CC防护记录
@@ -1955,4 +1960,78 @@ function submitCVERule(event) {
 function closeCVERuleModal() {
     document.getElementById('cveRuleModal').style.display = 'none';
 }
+
+
+
+// 切换CC防护状态
+async function toggleCCProtection(siteId) {
+    try {
+        const site = sites.find(s => s.id === siteId);
+        if (!site) {
+            showNotification('站点不存在', 'error');
+            return;
+        }
+        
+        const newStatus = !site.cc_protection;
+        const response = await fetch(`/api/sites/${siteId}/cc-protection`, {
+            method: 'PUT',
+            headers: {
+                'Content-Type': 'application/json',
+                ...getAuthHeaders()
+            },
+            body: JSON.stringify({
+                enabled: newStatus,
+                limit: site.cc_limit || 100,
+                window_seconds: site.cc_window_seconds || 60,
+                block_duration: site.cc_block_duration || 3600
+            })
+        });
+        
+        if (response.ok) {
+            showNotification(`CC防护已${newStatus ? '开启' : '关闭'}`, 'success');
+            loadSites(); // 重新加载站点列表
+        } else {
+            const error = await response.text();
+            showNotification(`操作失败: ${error}`, 'error');
+        }
+    } catch (error) {
+        console.error('切换CC防护失败:', error);
+        showNotification('操作失败，请重试', 'error');
+    }
+}
+
+// 切换CVE防护状态
+async function toggleCVEProtection(siteId) {
+    try {
+        const site = sites.find(s => s.id === siteId);
+        if (!site) {
+            showNotification('站点不存在', 'error');
+            return;
+        }
+        
+        const newStatus = !site.cve_protection;
+        const response = await fetch(`/api/sites/${siteId}/cve-protection`, {
+            method: 'PUT',
+            headers: {
+                'Content-Type': 'application/json',
+                ...getAuthHeaders()
+            },
+            body: JSON.stringify({
+                enabled: newStatus
+            })
+        });
+        
+        if (response.ok) {
+            showNotification(`CVE防护已${newStatus ? '开启' : '关闭'}`, 'success');
+            loadSites(); // 重新加载站点列表
+        } else {
+            const error = await response.text();
+            showNotification(`操作失败: ${error}`, 'error');
+        }
+    } catch (error) {
+        console.error('切换CVE防护失败:', error);
+        showNotification('操作失败，请重试', 'error');
+    }
+}
+
 document.head.appendChild(notificationStyles);

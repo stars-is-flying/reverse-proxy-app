@@ -1368,3 +1368,63 @@ func (h *Handler) AddCVERule(c *gin.Context) {
 		"id":     id,
 	})
 }
+
+// 更新站点CC防护状态
+func (h *Handler) UpdateSiteCCProtection(c *gin.Context) {
+	id := c.Param("id")
+	var request struct {
+		CCProtection     bool `json:"cc_protection"`
+		CCLimit         int  `json:"cc_limit"`
+		CCWindowSeconds int  `json:"cc_window_seconds"`
+		CCBlockDuration int  `json:"cc_block_duration"`
+	}
+
+	if err := c.ShouldBindJSON(&request); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid input"})
+		return
+	}
+
+	_, err := h.db.Exec(`
+		UPDATE sites 
+		SET cc_protection=?, cc_limit=?, cc_window_seconds=?, cc_block_duration=? 
+		WHERE id=?
+	`, request.CCProtection, request.CCLimit, request.CCWindowSeconds, request.CCBlockDuration, id)
+
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update CC protection"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "CC防护设置已更新"})
+}
+
+// 更新站点CVE防护状态
+func (h *Handler) UpdateSiteCVEProtection(c *gin.Context) {
+	id := c.Param("id")
+	var request struct {
+		CVEProtection bool `json:"cve_protection"`
+	}
+
+	if err := c.ShouldBindJSON(&request); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid input"})
+		return
+	}
+
+	_, err := h.db.Exec(`
+		UPDATE sites 
+		SET cve_protection=? 
+		WHERE id=?
+	`, request.CVEProtection, id)
+
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update CVE protection"})
+		return
+	}
+
+	// 立即刷新CVE防护配置缓存
+	if h.cveProtection != nil {
+		h.cveProtection.RefreshSiteConfigs()
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "CVE防护设置已更新"})
+}

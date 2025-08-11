@@ -547,38 +547,9 @@ body {
     background: #f8f9fa;
 }
 
-.empty-state {
-    padding: 80px 40px;
-    text-align: center;
-    background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
-    border-radius: 20px;
-    margin: 20px;
-}
-
 .empty-content {
     max-width: 500px;
     margin: 0 auto;
-}
-
-.empty-content i {
-    font-size: 64px;
-    color: #667eea;
-    margin-bottom: 24px;
-    opacity: 0.8;
-}
-
-.empty-content h3 {
-    font-size: 24px;
-    font-weight: 700;
-    color: #2c3e50;
-    margin-bottom: 12px;
-}
-
-.empty-content p {
-    color: #6c757d;
-    font-size: 16px;
-    line-height: 1.6;
-    margin-bottom: 30px;
 }
 
 .empty-content .btn-primary {
@@ -646,16 +617,6 @@ body {
     font-size: 12px;
 }
 
-.status-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 5px 10px;
-    border-radius: 20px;
-    font-size: 12px;
-    font-weight: 500;
-}
-
 .status-badge.active {
     background: #d4edda;
     color: #155724;
@@ -674,19 +635,6 @@ body {
 .action-buttons {
     display: flex;
     gap: 10px;
-}
-
-.action-btn {
-    width: 36px;
-    height: 36px;
-    border-radius: 10px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border: none;
-    cursor: pointer;
-    transition: all 0.3s ease;
-    font-size: 14px;
 }
 
 .action-btn.edit {
@@ -714,15 +662,6 @@ body {
 
 .action-btn.play:hover {
     background: #c3e6cb;
-}
-
-.action-btn.delete {
-    background: #f8d7da;
-    color: #dc3545;
-}
-
-.action-btn.delete:hover {
-    background: #f5c6cb;
 }
 
 .form-row {
@@ -1250,7 +1189,7 @@ body {
     border-color: #667eea;
 }
 
-/* 模态框样式 */
+/* 模态框样式优化 */
 .modal {
     display: none;
     position: fixed;
@@ -1259,71 +1198,46 @@ body {
     top: 0;
     width: 100%;
     height: 100%;
-    background: rgba(0, 0, 0, 0.6);
-    backdrop-filter: blur(8px);
-    animation: fadeIn 0.3s ease;
+    background-color: rgba(0,0,0,0.5);
 }
 
 .modal-content {
-    background: white;
-    margin: 2% auto;
+    background-color: #fefefe;
+    margin: 5% auto;
     padding: 0;
-    border-radius: 20px;
+    border-radius: 8px;
     width: 90%;
-    max-width: 600px;
-    max-height: 90vh;
-    overflow-y: auto;
-    box-shadow: 0 25px 50px rgba(0, 0, 0, 0.25);
-    animation: slideInDown 0.4s ease;
-    position: relative;
+    max-width: 500px;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.15);
 }
 
 .modal-header {
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-    color: white;
-    padding: 25px 30px;
-    border-radius: 20px 20px 0 0;
+    padding: 20px;
+    border-bottom: 1px solid #eee;
     display: flex;
     justify-content: space-between;
     align-items: center;
-    position: sticky;
-    top: 0;
-    z-index: 10;
 }
 
 .modal-header h2 {
-    font-size: 24px;
-    font-weight: 700;
     margin: 0;
-    display: flex;
-    align-items: center;
-    gap: 12px;
+    color: #333;
 }
 
 .close {
-    background: rgba(255, 255, 255, 0.2);
-    border: none;
-    color: white;
-    font-size: 24px;
+    color: #aaa;
+    font-size: 28px;
     font-weight: bold;
     cursor: pointer;
-    width: 40px;
-    height: 40px;
-    border-radius: 50%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    transition: all 0.3s ease;
-    backdrop-filter: blur(10px);
+    line-height: 1;
 }
 
 .close:hover {
-    background: rgba(255, 255, 255, 0.3);
-    transform: rotate(90deg);
+    color: #000;
 }
 
 .modal-form {
-    padding: 30px;
+    padding: 20px;
 }
 
 .form-section {
@@ -1345,28 +1259,27 @@ body {
 }
 
 .form-group {
-    margin-bottom: 20px;
+    margin-bottom: 15px;
 }
 
 .form-group label {
     display: block;
-    font-weight: 600;
-    color: #2c3e50;
-    margin-bottom: 8px;
+    margin-bottom: 5px;
+    font-weight: 500;
+    color: #333;
+}
+
+.form-group input[type="number"],
+.form-group input[type="text"] {
+    width: 100%;
+    padding: 8px 12px;
+    border: 1px solid #ddd;
+    border-radius: 4px;
     font-size: 14px;
 }
 
-.form-group input[type="text"],
-.form-group input[type="url"],
-.form-group input[type="number"] {
-    width: 100%;
-    padding: 12px 16px;
-    border: 2px solid #e9ecef;
-    border-radius: 12px;
-    font-size: 16px;
-    background: white;
-    transition: all 0.3s ease;
-    font-family: inherit;
+.form-group input[type="checkbox"] {
+    margin-right: 8px;
 }
 
 .form-group input[type="text"]:focus,
@@ -1419,34 +1332,37 @@ body {
 .modal-actions {
     display: flex;
     justify-content: flex-end;
-    gap: 15px;
-    padding: 25px 30px;
-    background: #f8f9fa;
-    border-radius: 0 0 20px 20px;
-    border-top: 1px solid #e9ecef;
-    position: sticky;
-    bottom: 0;
+    gap: 10px;
+    margin-top: 20px;
+    padding-top: 15px;
+    border-top: 1px solid #eee;
+}
+
+.btn-primary, .btn-secondary {
+    padding: 8px 16px;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 14px;
+    transition: background-color 0.2s;
+}
+
+.btn-primary {
+    background: #007bff;
+    color: white;
+}
+
+.btn-primary:hover {
+    background: #0056b3;
 }
 
 .btn-secondary {
-    background: white;
-    color: #6c757d;
-    border: 2px solid #e9ecef;
-    border-radius: 12px;
-    padding: 12px 24px;
-    font-size: 16px;
-    font-weight: 600;
-    cursor: pointer;
-    transition: all 0.3s ease;
-    display: flex;
-    align-items: center;
-    gap: 8px;
+    background: #6c757d;
+    color: white;
 }
 
 .btn-secondary:hover {
-    background: #f8f9fa;
-    border-color: #ced4da;
-    color: #495057;
+    background: #545b62;
 }
 
 .btn-danger {
@@ -1510,43 +1426,7 @@ body {
     }
 }
 
-/* 响应式设计 */
-@media (max-width: 768px) {
-    .modal-content {
-        width: 95%;
-        margin: 5% auto;
-    }
-    
-    .modal-header,
-    .modal-form,
-    .modal-actions {
-        padding: 20px;
-    }
-    
-    .form-section {
-        padding: 20px;
-    }
-    
-    .sites-page-header {
-        flex-direction: column;
-        gap: 20px;
-        text-align: center;
-    }
-    
-    .sites-controls {
-        flex-direction: column;
-        gap: 15px;
-    }
-    
-    .search-box {
-        max-width: none;
-    }
-    
-    .sites-grid {
-        grid-template-columns: 1fr;
-        padding: 20px;
-    }
-}
+
 
 /* CVE防护样式 */
 .cve-settings {
@@ -1579,28 +1459,6 @@ body {
 .cve-badge.disabled {
     background: #f8f9fa;
     color: #7f8c8d;
-}
-
-.cve-info {
-    margin-bottom: 20px;
-}
-
-.cve-info h4 {
-    color: #2c3e50;
-    margin-bottom: 10px;
-    font-size: 14px;
-    font-weight: 600;
-}
-
-.cve-info ul {
-    margin: 0;
-    padding-left: 20px;
-    color: #666;
-}
-
-.cve-info li {
-    margin-bottom: 5px;
-    font-size: 13px;
 }
 
 .cve-preview {
@@ -1718,6 +1576,393 @@ body {
     border: 1px solid #dee2e6;
 }
 
+/* CVE规则添加按钮样式 */
+.add-btn {
+    background: linear-gradient(135deg, #28a745 0%, #20c997 100%);
+    color: white;
+    border: none;
+    border-radius: 12px;
+    padding: 12px 20px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    box-shadow: 0 4px 12px rgba(40, 167, 69, 0.3);
+    text-decoration: none;
+}
+
+.add-btn:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 20px rgba(40, 167, 69, 0.4);
+    background: linear-gradient(135deg, #218838 0%, #1abc9c 100%);
+}
+
+.add-btn:active {
+    transform: translateY(0);
+    box-shadow: 0 3px 10px rgba(40, 167, 69, 0.2);
+}
+
+.add-btn i {
+    font-size: 14px;
+}
+
+/* 响应式设计优化 */
+@media (max-width: 768px) {
+    .modal-content {
+        width: 95%;
+        margin: 5% auto;
+    }
+    
+    .modal-header,
+    .modal-form,
+    .modal-actions {
+        padding: 20px;
+    }
+    
+    .form-section {
+        padding: 20px;
+    }
+    
+    .sites-page-header {
+        flex-direction: column;
+        gap: 20px;
+        text-align: center;
+    }
+    
+    .sites-controls {
+        flex-direction: column;
+        gap: 15px;
+    }
+    
+    .search-box {
+        max-width: none;
+    }
+    
+    .sites-grid {
+        grid-template-columns: 1fr;
+        padding: 15px;
+        gap: 15px;
+    }
+    
+    .site-card {
+        padding: 20px;
+    }
+    
+    .protection-section {
+        padding: 12px;
+    }
+    
+    .protection-item {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 8px;
+    }
+    
+    .edit-protection-btn {
+        align-self: flex-end;
+    }
+    
+    .site-actions {
+        justify-content: center;
+    }
+}
+
+@media (max-width: 480px) {
+    .site-header {
+        flex-direction: column;
+        gap: 10px;
+    }
+    
+    .site-header h3 {
+        font-size: 16px;
+    }
+    
+    .protection-label {
+        min-width: auto;
+        font-size: 13px;
+    }
+}
+
+/* 加载状态和过渡动画 */
+.site-card {
+    animation: fadeInUp 0.3s ease;
+}
+
+@keyframes fadeInUp {
+    from {
+        opacity: 0;
+        transform: translateY(20px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+/* 为CVE管理页面的表格控件区域优化布局 */
+.cve-management-container .table-controls {
+    display: flex;
+    gap: 15px;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.cve-management-container .table-controls .search-input {
+    min-width: 200px;
+}
+
+.cve-management-container .table-controls .form-select {
+    min-width: 120px;
+}
+
+/* 防护编辑按钮样式 */
+.edit-protection-btn {
+    background: #007bff;
+    color: white;
+    border: none;
+    padding: 4px 8px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 12px;
+    margin-left: 8px;
+    transition: background-color 0.2s;
+}
+
+.edit-protection-btn:hover {
+    background: #0056b3;
+}
+
+.edit-protection-btn i {
+    font-size: 10px;
+}
+
+/* 防护模块样式 */
+.protection-section {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid #eee;
+}
+
+.protection-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+    padding: 6px 0;
+}
+
+.protection-label {
+    font-weight: 500;
+    color: #333;
+    margin-right: 8px;
+}
+
+.protection-enabled {
+    color: #28a745;
+    font-weight: 500;
+}
+
+.protection-disabled {
+    color: #6c757d;
+    font-weight: 500;
+}
+
+/* 站点卡片头部样式 */
+.site-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 15px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid #f1f3f4;
+}
+
+.site-header h3 {
+    font-size: 18px;
+    font-weight: 700;
+    color: #2c3e50;
+    margin: 0;
+    line-height: 1.3;
+}
+
+/* 站点信息样式 */
+.site-info {
+    margin-bottom: 15px;
+}
+
+.site-info p {
+    margin: 8px 0;
+    font-size: 14px;
+    color: #495057;
+    line-height: 1.4;
+}
+
+.site-info strong {
+    color: #2c3e50;
+    font-weight: 600;
+    min-width: 50px;
+    display: inline-block;
+}
+
+/* 站点操作按钮样式 */
+.site-actions {
+    display: flex;
+    gap: 8px;
+    justify-content: flex-end;
+    margin-top: auto;
+    padding-top: 15px;
+    border-top: 1px solid #f1f3f4;
+}
+
+/* 状态徽章样式优化 */
+.status-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 10px;
+    border-radius: 12px;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.status-badge.running {
+    background: #d4edda;
+    color: #155724;
+    border: 1px solid #c3e6cb;
+}
+
+.status-badge.paused {
+    background: #fff3cd;
+    color: #856404;
+    border: 1px solid #ffeaa7;
+}
+
+/* 操作按钮样式优化 */
+.action-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    font-size: 12px;
+}
+
+.action-btn.toggle {
+    background: #e3f2fd;
+    color: #1976d2;
+}
+
+.action-btn.toggle:hover {
+    background: #bbdefb;
+    transform: translateY(-1px);
+}
+
+.action-btn.delete {
+    background: #ffebee;
+    color: #d32f2f;
+}
+
+.action-btn.delete:hover {
+    background: #ffcdd2;
+    transform: translateY(-1px);
+}
+
+.cve-info {
+    background: #f8f9fa;
+    padding: 15px;
+    border-radius: 4px;
+    margin: 15px 0;
+}
+
+.cve-info h4 {
+    margin: 0 0 10px 0;
+    color: #495057;
+}
+
+.cve-info ul {
+    margin: 0;
+    padding-left: 20px;
+}
+
+.cve-info li {
+    margin-bottom: 5px;
+    color: #6c757d;
+}
+
+/* 空状态样式优化 */
+.empty-state {
+    padding: 60px 30px;
+    text-align: center;
+    background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
+    border-radius: 16px;
+    margin: 20px;
+    border: 2px dashed #dee2e6;
+}
+
+.empty-content i {
+    font-size: 48px;
+    color: #667eea;
+    margin-bottom: 20px;
+    opacity: 0.7;
+}
+
+.empty-content h3 {
+    font-size: 20px;
+    font-weight: 600;
+    color: #495057;
+    margin-bottom: 10px;
+}
+
+.empty-content p {
+    color: #6c757d;
+    font-size: 14px;
+    line-height: 1.5;
+    margin-bottom: 25px;
+}
+
+/* 防护开关按钮样式 */
+.toggle-protection-btn {
+    background: none;
+    border: none;
+    cursor: pointer;
+    padding: 4px 8px;
+    border-radius: 4px;
+    transition: all 0.2s ease;
+    font-size: 16px;
+    margin-left: 8px;
+}
+
+.toggle-protection-btn.enabled {
+    color: #27ae60;
+}
+
+.toggle-protection-btn.enabled:hover {
+    background: rgba(39, 174, 96, 0.1);
+    color: #219a52;
+}
+
+.toggle-protection-btn.disabled {
+    color: #95a5a6;
+}
+
+.toggle-protection-btn.disabled:hover {
+    background: rgba(149, 165, 166, 0.1);
+    color: #7f8c8d;
+}
+
+.toggle-protection-btn i {
+    transition: all 0.2s ease;
+}
+
 /* 响应式设计 - CVE */
 @media (max-width: 768px) {
     .cve-types-grid {
@@ -1736,5 +1981,15 @@ body {
     
     .risk-string {
         max-width: 120px;
+    }
+    
+    .cve-management-container .table-controls {
+        flex-direction: column;
+        align-items: stretch;
+    }
+    
+    .add-btn {
+        justify-content: center;
+        width: 100%;
     }
 }

@@ -181,6 +181,8 @@ func setupAdminServer(h *handlers.Handler) *gin.Engine {
 			auth.GET("/sites", h.GetSites)
 			auth.POST("/sites", h.CreateSite)
 			auth.PUT("/sites/:id", h.UpdateSite)
+			auth.PUT("/sites/:id/cc-protection", h.UpdateSiteCCProtection)  // 新增
+			auth.PUT("/sites/:id/cve-protection", h.UpdateSiteCVEProtection) // 新增
 			auth.DELETE("/sites/:id", h.DeleteSite)
 			auth.POST("/sites/:id/toggle", h.ToggleSite)
 			auth.GET("/proxy/status", h.GetProxyStatus)

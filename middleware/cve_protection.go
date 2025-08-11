@@ -39,11 +39,11 @@ type SiteConfig struct {
 // CVE防护结构体
 type CVEProtection struct {
 	db          *sql.DB
-	rules       []CVERule
-	siteConfigs map[string]bool // 域名 -> 是否启用CVE防护
-	mutex       sync.RWMutex    // 读写锁保护缓存
-	lastUpdate  time.Time       // 最后更新时间
-	errorPageHTML string        // 缓存的错误页面HTML内容
+	rules       []CVERule              // CVE规则存储在内存中
+	siteConfigs map[string]bool        // 每个站点的CVE防护状态
+	mutex       sync.RWMutex           // 读写锁保护
+	lastUpdate  time.Time
+	errorPageHTML string
 }
 
 func NewCVEProtection(db *sql.DB) *CVEProtection {
@@ -91,29 +91,14 @@ func (cve *CVEProtection) loadCVERules() {
 	cve.mutex.Lock()
 	defer cve.mutex.Unlock()
 
-	rows, err := cve.db.Query("SELECT name, cve_type, request_type, location, risk_string FROM cve_rules WHERE status = 'active'")
-	if err != nil {
-		log.Printf("Failed to load CVE rules from database: %v", err)
-		// 如果数据库加载失败，尝试从JSON文件加载
+	// 先尝试从数据库加载
+	cve.loadCVERulesFromDB()
+	
+	// 如果数据库中没有规则，从JSON文件导入
+	if len(cve.rules) == 0 {
+		log.Println("数据库中没有CVE规则，尝试从JSON文件导入...")
 		cve.loadCVERulesFromJSON()
-		return
 	}
-	defer rows.Close()
-
-	var rules []CVERule
-	for rows.Next() {
-		var rule CVERule
-		err := rows.Scan(&rule.Name, &rule.CVEType, &rule.RequestType, &rule.Location, &rule.RiskString)
-		if err != nil {
-			log.Printf("Failed to scan CVE rule: %v", err)
-			continue
-		}
-		rules = append(rules, rule)
-	}
-
-	cve.rules = rules
-	cve.lastUpdate = time.Now()
-	log.Printf("✅ 从数据库加载了 %d 条CVE规则", len(rules))
 }
 
 // 从JSON文件加载CVE规则（备用方法）
@@ -137,8 +122,45 @@ func (cve *CVEProtection) loadCVERulesFromJSON() {
 		return
 	}
 
-	cve.rules = defense.Defend
-	log.Printf("✅ 成功加载 %d 条CVE防护规则", len(cve.rules))
+	// 将JSON规则插入到数据库中
+	for _, rule := range defense.Defend {
+		_, err := cve.db.Exec(
+			"INSERT IGNORE INTO cve_rules (name, cve_type, request_type, location, risk_string, status) VALUES (?, ?, ?, ?, ?, 'active')",
+			rule.Name, rule.CVEType, rule.RequestType, rule.Location, rule.RiskString,
+		)
+		if err != nil {
+			log.Printf("插入CVE规则失败: %v", err)
+		}
+	}
+
+	// 重新从数据库加载规则
+	cve.loadCVERulesFromDB()
+	log.Printf("✅ 成功从JSON文件导入 %d 条CVE防护规则到数据库", len(defense.Defend))
+}
+
+// 从数据库加载CVE规则
+func (cve *CVEProtection) loadCVERulesFromDB() {
+	rows, err := cve.db.Query("SELECT name, cve_type, request_type, location, risk_string FROM cve_rules WHERE status = 'active'")
+	if err != nil {
+		log.Printf("Failed to load CVE rules from database: %v", err)
+		return
+	}
+	defer rows.Close()
+
+	var rules []CVERule
+	for rows.Next() {
+		var rule CVERule
+		err := rows.Scan(&rule.Name, &rule.CVEType, &rule.RequestType, &rule.Location, &rule.RiskString)
+		if err != nil {
+			log.Printf("Failed to scan CVE rule: %v", err)
+			continue
+		}
+		rules = append(rules, rule)
+	}
+
+	cve.rules = rules
+	cve.lastUpdate = time.Now()
+	log.Printf("✅ 从数据库加载了 %d 条CVE规则", len(rules))
 }
 
 // 加载站点配置到内存缓存
@@ -172,59 +194,60 @@ func (cve *CVEProtection) loadSiteConfigs() {
 
 // 启动配置刷新定时器
 func (cve *CVEProtection) startConfigRefresh() {
-	go func() {
-		ticker := time.NewTicker(5 * time.Minute) // 每5分钟刷新一次
-		defer ticker.Stop()
+    go func() {
+        ticker := time.NewTicker(30 * time.Minute) // 改为30分钟
+        defer ticker.Stop()
 
-		for range ticker.C {
-			cve.loadSiteConfigs()
-		}
-	}()
+        for range ticker.C {
+            cve.loadSiteConfigs()
+        }
+    }()
 }
 
 // 检查站点是否启用CVE防护（从内存缓存读取）
+// 检查站点是否启用CVE防护（从内存缓存读取）
 func (cve *CVEProtection) isCVEProtectionEnabled(domain string) bool {
-	cve.mutex.RLock()
-	defer cve.mutex.RUnlock()
+    cve.mutex.RLock()
+    defer cve.mutex.RUnlock()
 
-	enabled, exists := cve.siteConfigs[domain]
-	if !exists {
-		// 如果缓存中没有，默认启用防护
-		return true
-	}
-	return enabled
+    enabled, exists := cve.siteConfigs[domain]
+    if !exists {
+        return true  // 默认启用
+    }
+    return enabled  // 返回站点的CVE防护状态（true=1, false=0）
 }
 
 // CVE防护中间件
 // CVE防护中间件
 func (cve *CVEProtection) CVEProtectionMiddleware() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		host := c.Request.Host
-		clientIP := cve.getClientIP(c)
-		
-		// 从内存缓存检查是否启用CVE防护
-		if !cve.isCVEProtectionEnabled(host) {
-			// 站点未启用CVE防护，继续处理
-			c.Next()
-			return
-		}
-		
-		// 检测CVE攻击
-		if rule := cve.detectCVEAttack(c); rule != nil {
-			log.Printf("🛡️ CVE防护: 检测到 %s 攻击，IP: %s, 域名: %s", rule.Name, clientIP, host)
-			
-			// 记录攻击信息
-			cve.recordCVEAttack(c, rule, clientIP, host)
-			
-			// 直接返回HTML内容，不使用模板渲染
-			c.Header("Content-Type", "text/html; charset=utf-8")
-			c.String(http.StatusForbidden, cve.errorPageHTML)
-			c.Abort()
-			return
-		}
-		
-		c.Next()
-	}
+    return func(c *gin.Context) {
+        host := c.Request.Host
+        clientIP := cve.getClientIP(c)  // 添加这一行来获取客户端IP
+        
+        // 检查站点是否启用CVE防护
+        if !cve.isCVEProtectionEnabled(host) {
+            // 站点未启用CVE防护，直接跳过检查
+            c.Next()
+            return
+        }
+        
+        // 启用了CVE防护，进行攻击检测
+        if rule := cve.detectCVEAttack(c); rule != nil {
+            // 检测到攻击，拦截请求
+            log.Printf("🛡️ CVE防护: 检测到 %s 攻击，IP: %s, 域名: %s", rule.Name, clientIP, host)
+            
+            // 记录攻击信息
+            cve.recordCVEAttack(c, rule, clientIP, host)
+            
+            // 直接返回HTML内容，不使用模板渲染
+            c.Header("Content-Type", "text/html; charset=utf-8")
+            c.String(http.StatusForbidden, cve.errorPageHTML)
+            c.Abort()
+            return
+        }
+        
+        c.Next()
+    }
 }
 
 // 获取客户端IP
@@ -384,6 +407,11 @@ func (cve *CVEProtection) RefreshSiteConfigs() {
 func (cve *CVEProtection) RefreshCVERules() {
 	cve.loadCVERules()
 	log.Println("✅ CVE规则已手动刷新")
+}
+
+// 添加配置变更通知
+func (cve *CVEProtection) logConfigChange(domain string, oldState, newState bool) {
+    log.Printf("🔄 CVE防护配置变更: 域名=%s, 旧状态=%v, 新状态=%v", domain, oldState, newState)
 }
 
 // 获取CVE防护实例的方法（用于外部调用）
